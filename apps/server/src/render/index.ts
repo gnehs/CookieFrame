@@ -1,6 +1,6 @@
 import { container, image } from 'takumi-js/helpers'
 import type { Layout, PixelSize, RenderRequest, RenderResult } from '@cookieframe/shared'
-import { identifyOverlay, themes, type Rect, type RgbaImage, type Theme, type ThemeProps } from '@cookieframe/themes'
+import { identifyOverlay, infoOverlay, themes, type Rect, type RgbaImage, type Theme, type ThemeProps } from '@cookieframe/themes'
 import { encodeJpeg, calibrate } from './encode'
 import { designSize } from './geometry'
 import { chooseCrop, computeLayout, pairTarget } from './layout'
@@ -218,9 +218,10 @@ export async function inspectFrame(req: RenderRequest): Promise<FrameInspection>
 export async function renderFrame(req: RenderRequest): Promise<RenderResult> {
   const { theme, design, layout, canvas, base, props, occlusion: verdict } = await planFrame(req)
   const occluded = verdict.reason === null
-  const [behind, front, identify] = await Promise.all([
+  const [behind, front, info, identify] = await Promise.all([
     toLayer(theme.behind(props)),
     toLayer(theme.front(props)),
+    req.showInfo && req.photo ? toLayer(infoOverlay(design, req.options, req.timeZone, req.photo.meta)) : null,
     req.identify ? toLayer(identifyOverlay(design, req.identify.name)) : null,
   ])
 
@@ -239,11 +240,12 @@ export async function renderFrame(req: RenderRequest): Promise<RenderResult> {
     )
   }
   if (front) children.push(fill(front.node, design))
+  if (info) children.push(fill(info.node, design))
   if (identify) children.push(fill(identify.node, design))
 
   const stack: Layer = {
     node: container({ style: { display: 'flex', position: 'relative', width: design.width, height: design.height }, children }),
-    css: [behind, front, identify].flatMap((l) => l?.css ?? []),
+    css: [behind, front, info, identify].flatMap((l) => l?.css ?? []),
   }
   const rgba = await renderRgba(stack, design)
   calibrate(rgba, design, req.calibration)

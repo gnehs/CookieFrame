@@ -14,6 +14,17 @@ export interface PhotoFace {
   personName: string
 }
 
+/** Camera settings for the info card; empty string / null when the file carries none. */
+export interface PhotoExif {
+  camera: string
+  lens: string
+  fNumber: number | null
+  /** Immich's string form, e.g. "1/250". */
+  exposureTime: string
+  iso: number | null
+  focalLength: number | null
+}
+
 export interface PhotoMeta {
   assetId: string
   /** Source pixel size of `source` buffer below. */
@@ -24,6 +35,7 @@ export interface PhotoMeta {
   country: string
   description: string
   faces: PhotoFace[]
+  exif?: PhotoExif
 }
 
 /** A photo ready to render: decoded-able source plus optional matte of identical size. */
@@ -79,6 +91,8 @@ export interface RenderRequest {
   notification: ActiveNotification | null
   /** Identify overlay: device name + 1px line test pattern. */
   identify: { name: string } | null
+  /** Draw the photo info card (date, place, camera) above everything but the identify overlay. */
+  showInfo?: boolean
 }
 
 export interface RenderResult {

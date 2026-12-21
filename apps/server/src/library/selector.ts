@@ -74,12 +74,14 @@ interface Cached<T> {
 }
 
 const BATCH = 25
+const EXCLUDED_RETRY_MS = 60_000
 
 /** One account's pools: the library search branches and/or memories (PooledImmichFrameLogic.BuildPool). */
 class AccountPool {
   private counts = new Map<string, Cached<number>>()
   private tagIds: Cached<string[]> | null = null
   private memories: Cached<Asset[]> | null = null
+  private excluded: Cached<Set<string>> | null = null
   private buffers = new Map<string, Asset[]>()
 
   constructor(
@@ -100,6 +102,23 @@ class AccountPool {
     const value = this.s.Tags.map((v) => byValue.get(v)).filter((x): x is string => !!x)
     this.tagIds = { value, expires: Date.now() + this.refreshMs }
     return value
+  }
+
+  /**
+   * Ids in the account's ExcludedAlbums, refreshed with the album interval. When a refresh fails the
+   * stale set is kept; with none yet this throws, so excluded photos are never shown by accident.
+   */
+  private async excludedIds(): Promise<Set<string> | null> {
+    if (this.s.ExcludedAlbums.length === 0) return null
+    if (this.excluded && this.excluded.expires > Date.now()) return this.excluded.value
+    try {
+      const sets = await Promise.all(this.s.ExcludedAlbums.map((id) => this.account.client.albumAssetIds(id)))
+      this.excluded = { value: new Set(sets.flatMap((x) => [...x])), expires: Date.now() + this.refreshMs }
+    } catch (e) {
+      if (!this.excluded) throw e
+      this.excluded.expires = Date.now() + Math.min(this.refreshMs, EXCLUDED_RETRY_MS)
+    }
+    return this.excluded.value
   }
 
   async sources(): Promise<Source[]> {
@@ -156,12 +175,17 @@ class AccountPool {
     const src = chooseWeighted(sources, counts, rng)
     if (!src) return null
     const key = src.kind === 'memories' ? 'memories' : src.key
-    let buf = this.buffers.get(key)
-    if (!buf?.length) {
-      buf = src.kind === 'memories' ? shuffle(await this.memoryAssets(), rng) : await this.account.client.searchRandom(src.query, BATCH)
-      this.buffers.set(key, buf)
+    const excluded = await this.excludedIds()
+    for (let refills = 0; refills < 3; refills++) {
+      let buf = this.buffers.get(key)
+      if (!buf?.length) {
+        buf = src.kind === 'memories' ? shuffle(await this.memoryAssets(), rng) : await this.account.client.searchRandom(src.query, BATCH)
+        this.buffers.set(key, buf)
+      }
+      let a: Asset | undefined
+      while ((a = buf.shift())) if (!excluded?.has(a.id)) return a
     }
-    return buf.shift() ?? null
+    return null
   }
 
   /** Up to `n` distinct assets; a small library yields fewer. */

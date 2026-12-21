@@ -40,8 +40,17 @@ function fakeClient(url: string, assets: Asset[], calls: AssetQuery[] = []): Imm
     thumbnail: async () => ({ bytes: new Uint8Array(await sharpThumb), contentType: 'image/jpeg' }),
     listTags: async () => [],
     getMemories: async () => [],
+    albumAssetIds: async (id: string) => {
+      albumCalls.push(id)
+      return new Set(excludedByAlbum[id] ?? [])
+    },
   } as unknown as ImmichClient
 }
+
+const AL1 = 'dddddddd-0000-4000-8000-000000000001'
+const AL2 = 'dddddddd-0000-4000-8000-000000000002'
+const albumCalls: string[] = []
+let excludedByAlbum: Record<string, string[]> = {}
 
 function world(accounts: { url: string; assets: Asset[]; settings?: object }[]) {
   const { db } = openDb(':memory:')
@@ -137,5 +146,44 @@ describe('query building mirrors ImmichFrame SearchFilters', () => {
     expect(branches.map((b) => [b.isFavorite, b.albumIds])).toEqual([[true, undefined], [undefined, ['11111111-1111-4111-8111-111111111111']]])
     expect(searchBranches(AccountSettings.parse({ Tags: ['missing'] }), [], today)).toEqual([])
     expect(searchBranches(AccountSettings.parse({}), [], today)).toHaveLength(1)
+  })
+})
+
+describe('ExcludedAlbums', () => {
+  test('assets in an excluded album are never picked, and the set is cached', async () => {
+    albumCalls.length = 0
+    excludedByAlbum = { [AL1]: ['a0', 'a1', 'a2'], [AL2]: ['a3'] }
+    const assets = Array.from({ length: 12 }, (_, i) => asset(`a${i}`))
+    const { selector } = world([{ url: 'http://excl', assets, settings: { ExcludedAlbums: [AL1, AL2] } }])
+    const seen = new Set<string>()
+    for (let i = 0; i < 30; i++) seen.add((await selector.pickNext('dev', { maxDraws: 100 }))!.asset.id)
+    for (const id of ['a0', 'a1', 'a2', 'a3']) expect(seen.has(id)).toBe(false)
+    expect(seen.size).toBeGreaterThan(0)
+    expect(albumCalls.sort()).toEqual([AL1, AL2])
+    const legacy = await selector.batch()
+    expect(legacy.every((c) => !['a0', 'a1', 'a2', 'a3'].includes(c.asset.id))).toBe(true)
+    expect(albumCalls).toHaveLength(2)
+    excludedByAlbum = {}
+  })
+
+  test('reset (settings change) refetches the excluded set', async () => {
+    albumCalls.length = 0
+    excludedByAlbum = { [AL1]: ['a0'] }
+    const assets = [asset('a0'), asset('a1')]
+    const { selector } = world([{ url: 'http://excl2', assets, settings: { ExcludedAlbums: [AL1] } }])
+    for (let i = 0; i < 10; i++) expect((await selector.pickNext('dev'))?.asset.id).not.toBe('a0')
+    selector.reset()
+    await selector.pickNext('dev')
+    expect(albumCalls).toEqual([AL1, AL1])
+    excludedByAlbum = {}
+  })
+})
+
+describe('exifToMeta', () => {
+  test('maps Immich exifInfo, dropping a repeated make from the model', async () => {
+    const { exifToMeta } = await import('../src/photos/pipeline')
+    const a = asset('x', { exifInfo: { make: 'FUJIFILM', model: 'FUJIFILM X-T5', lensModel: 'XF23', fNumber: 1.4, exposureTime: '1/250', iso: 160, focalLength: 23 } } as never)
+    expect(exifToMeta(a)).toEqual({ camera: 'FUJIFILM X-T5', lens: 'XF23', fNumber: 1.4, exposureTime: '1/250', iso: 160, focalLength: 23 })
+    expect(exifToMeta(asset('y', { exifInfo: undefined } as never))).toEqual({ camera: '', lens: '', fNumber: null, exposureTime: '', iso: null, focalLength: null })
   })
 })

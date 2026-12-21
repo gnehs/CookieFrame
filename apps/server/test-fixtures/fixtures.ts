@@ -37,6 +37,7 @@ export async function loadPhoto(name: FixtureName, opts: { matte?: boolean; pers
       city: c.city,
       country: c.country,
       description: c.description,
+      exif: { camera: 'FUJIFILM X-T5', lens: 'XF23mmF1.4 R LM WR', fNumber: 1.4, exposureTime: '1/250', iso: 160, focalLength: 23 },
       faces: info ? [{ box: info.face, personName: opts.personName ?? '小餅' }] : [],
     },
     source,

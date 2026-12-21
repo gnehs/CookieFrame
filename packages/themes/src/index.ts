@@ -10,6 +10,7 @@ import type { Theme } from './types'
 
 export type { Emphasis, Rect, RgbaImage, Theme, ThemeNode, ThemeProps } from './types'
 export { identifyOverlay } from './identify'
+export { infoLines, infoOverlay } from './info'
 export { clockText, formatDate, zonedParts } from './format'
 
 export const themes: Record<ThemeId, Theme> = { classic, lockscreen, cover, gallery, agenda, cinema, night }

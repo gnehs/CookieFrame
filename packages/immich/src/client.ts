@@ -17,6 +17,8 @@ const PROBE_ID = '00000000-0000-4000-8000-000000000000'
 const SMART_PAGE_LIMIT = 100
 const SMART_MAX_PAGES = 20
 const PEOPLE_PAGE_SIZE = 500
+const ALBUM_PAGE_SIZE = 1000
+const ALBUM_MAX_PAGES = 1000
 
 export function normalizeApiBase(url: string): string {
   const u = url.trim().replace(/\/+$/, '')
@@ -186,6 +188,24 @@ export function createImmichClient(account: ImmichAccount, opts: { fetch?: typeo
     },
 
     listAlbums: () => http.json('GET', '/albums'),
+    albumsForAsset: (assetId) => http.json('GET', '/albums', { query: { assetId } }),
+
+    async albumAssetIds(albumId) {
+      const ids = new Set<string>()
+      for (const visibility of ['timeline', 'archive']) {
+        let cursor: string | undefined
+        for (let i = 0; i < ALBUM_MAX_PAGES; i++) {
+          const body: Record<string, unknown> = { albumIds: [albumId], size: ALBUM_PAGE_SIZE, visibility }
+          if (cursor) body.cursor = cursor
+          const r = await http.json<{ assets: { items: { id: string }[]; nextCursor?: string | null } }>('POST', '/search/metadata', { body })
+          for (const a of r.assets.items) ids.add(a.id)
+          if (!r.assets.nextCursor || r.assets.items.length === 0) break
+          cursor = r.assets.nextCursor
+        }
+      }
+      return ids
+    },
+
     listTags: () => http.json('GET', '/tags'),
 
     async listPeople() {

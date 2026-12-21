@@ -3,7 +3,7 @@ import { DeviceSettings, toDeviceId, type Layout, type PreparedPhoto, type Rende
 import { DEFAULT_TIMING } from '../src/config'
 import type { Device, DeviceService } from '../src/devices/service'
 import type { LayoutStore } from '../src/frame/layouts'
-import { FrameScheduler } from '../src/frame/scheduler'
+import { FrameScheduler, INFO_VISIBLE_MS } from '../src/frame/scheduler'
 import type { Candidate, Selector } from '../src/library/selector'
 import { NotificationCenter } from '../src/notify/service'
 import type { PhotoPipeline } from '../src/photos/pipeline'
@@ -121,6 +121,34 @@ describe('scheduler (§7.1)', () => {
     await clock.advance(90_000)
     expect(new Set(renders.map((r) => r.req.photo?.meta.assetId))).toEqual(new Set(['asset-1']))
     expect(renders.filter((r) => r.req.now.getUTCSeconds() === 0).length).toBeGreaterThanOrEqual(1)
+  })
+
+  test('info input shows the card, auto-hides after 15 s with a re-render, and a new photo hides it', async () => {
+    const { clock, renders, scheduler } = setup({}, 3600)
+    scheduler.touch(ID)
+    await clock.advance(0)
+    expect(renders.at(-1)!.req.showInfo).toBe(false)
+    scheduler.input(ID, 'info')
+    await clock.advance(0)
+    expect(renders.at(-1)!.req.showInfo).toBe(true)
+    const shown = renders.length
+    await clock.advance(INFO_VISIBLE_MS - 1)
+    expect(renders.slice(shown).every((r) => r.req.showInfo)).toBe(true)
+    await clock.advance(1)
+    expect(renders.at(-1)!.req.showInfo).toBe(false)
+
+    scheduler.input(ID, 'info')
+    await clock.advance(0)
+    scheduler.input(ID, 'info')
+    await clock.advance(0)
+    expect(renders.at(-1)!.req.showInfo).toBe(false)
+
+    scheduler.input(ID, 'info')
+    await clock.advance(0)
+    scheduler.input(ID, 'next')
+    await clock.advance(0)
+    expect(renders.at(-1)!.req.showInfo).toBe(false)
+    expect(renders.at(-1)!.req.photo!.meta.assetId).toBe('asset-2')
   })
 
   test('switches to the night theme at NightStart', async () => {

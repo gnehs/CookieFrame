@@ -55,6 +55,33 @@ describe('requests', () => {
   })
 })
 
+describe('albums', () => {
+  test('albumsForAsset sends assetId to GET /albums', async () => {
+    const { f, calls } = fake(() => json([{ id: 'al1', albumName: 'Trip' }]))
+    const r = await createImmichClient(acct, { fetch: f }).albumsForAsset('a1')
+    expect(r[0]!.id).toBe('al1')
+    expect(calls[0]!.method).toBe('GET')
+    expect(calls[0]!.url.pathname).toBe('/api/albums')
+    expect(calls[0]!.url.searchParams.get('assetId')).toBe('a1')
+  })
+
+  test('albumAssetIds pages /search/metadata by cursor for timeline and archive, keeping only ids', async () => {
+    const pages: Record<string, { ids: string[]; next: string | null }> = {
+      'timeline:': { ids: ['a', 'b'], next: 'c1' },
+      'timeline:c1': { ids: ['c'], next: null },
+      'archive:': { ids: ['d'], next: null },
+    }
+    const { f, calls } = fake((c) => {
+      const p = pages[`${c.body.visibility}:${c.body.cursor ?? ''}`]!
+      return json({ assets: { items: p.ids.map((id) => ({ id })), nextCursor: p.next } })
+    })
+    const ids = await createImmichClient(acct, { fetch: f }).albumAssetIds('al1')
+    expect([...ids].sort()).toEqual(['a', 'b', 'c', 'd'])
+    expect(calls).toHaveLength(3)
+    expect(calls.every((c) => c.url.pathname === '/api/search/metadata' && c.body.albumIds[0] === 'al1' && !('page' in c.body))).toBe(true)
+  })
+})
+
 describe('null normalisation', () => {
   test('people names and thumbnails become empty strings', async () => {
     const { f } = fake((c) =>

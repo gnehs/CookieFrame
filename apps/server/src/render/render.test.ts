@@ -64,6 +64,19 @@ describe('theme snapshots (fixed photo and time)', () => {
   })
 })
 
+describe('photo info card', () => {
+  test('showInfo draws the card without changing frames that do not ask for it', async () => {
+    const req = baseRequest('lockscreen', { width: 960, height: 540 })
+    req.photo = await loadPhoto('person-landscape')
+    const plain = await renderFrame(req)
+    const withInfo = await renderFrame({ ...req, showInfo: true })
+    expect(Buffer.from(withInfo.jpeg).equals(Buffer.from(plain.jpeg))).toBe(false)
+    const off = await renderFrame({ ...req, showInfo: false })
+    expect(Buffer.from(off.jpeg).equals(Buffer.from(plain.jpeg))).toBe(true)
+    if (process.env.INFO_SAMPLE) await Bun.write(process.env.INFO_SAMPLE, withInfo.jpeg)
+  })
+})
+
 describe('renderFrame output', () => {
   test('JPEG is device-sized, rotated, and carries no EXIF', async () => {
     const req = baseRequest('classic', { width: 800, height: 600 })

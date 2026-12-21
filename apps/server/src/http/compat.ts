@@ -93,8 +93,7 @@ export function compatRoutes(s: Services): Hono {
     const id = c.req.param('id')
     const account = await s.accounts.forAsset(id)
     if (!account) return notFound(c, `Asset ${id} was not found`)
-    // Contract gap: ImmichClient has no "albums containing this asset" call (GET /albums?assetId=).
-    return c.json([] as ReturnType<typeof albumDto>[])
+    return c.json((await account.client.albumsForAsset(id)).map(albumDto))
   })
 
   const assetHandler = (defaultType: 'image' | null) => async (c: Context) => {

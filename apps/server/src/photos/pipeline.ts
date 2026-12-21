@@ -1,5 +1,5 @@
 import sharp from 'sharp'
-import type { PhotoFace, PixelSize, PreparedPhoto } from '@cookieframe/shared'
+import type { PhotoExif, PhotoFace, PixelSize, PreparedPhoto } from '@cookieframe/shared'
 import type { DiskCache } from '../cache/disk'
 import type { Account } from '../library/accounts'
 import type { PhotoAnalyzer } from '../library/filters'
@@ -40,6 +40,19 @@ export function facesToMeta(faces: Face[]): PhotoFace[] {
       },
       personName: f.person?.name ?? '',
     }))
+}
+
+export function exifToMeta(a: Asset): PhotoExif {
+  const e = a.exifInfo
+  const camera = [e?.make, e?.model].filter(Boolean).join(' ')
+  return {
+    camera: camera.replace(/^(\S+) \1\b/i, '$1'),
+    lens: e?.lensModel ?? '',
+    fNumber: e?.fNumber ?? null,
+    exposureTime: e?.exposureTime ?? '',
+    iso: e?.iso ?? null,
+    focalLength: e?.focalLength ?? null,
+  }
 }
 
 function takenAt(a: Asset): Date | null {
@@ -102,6 +115,7 @@ export class PhotoPipeline {
         country: asset.exifInfo?.country ?? '',
         description: asset.exifInfo?.description ?? '',
         faces: facesToMeta(faces),
+        exif: exifToMeta(asset),
       },
       source,
       matte,

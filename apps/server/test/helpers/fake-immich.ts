@@ -54,6 +54,22 @@ async function render(a: FakeAsset, longEdge: number): Promise<Uint8Array<ArrayB
   return new Uint8Array(await sharp(stripes).jpeg({ quality: 90 }).toBuffer())
 }
 
+export function albumJson(assetCount: number) {
+  return {
+    id: ALBUM,
+    albumName: 'Cookie',
+    albumThumbnailAssetId: null,
+    albumUsers: [{ role: 'editor', user: { id: OWNER, email: 'owner@example.com', name: 'Owner', profileImagePath: '', avatarColor: 'blue', profileChangedAt: '2024-01-01T00:00:00.000Z' } }],
+    assetCount,
+    createdAt: '2024-01-01T00:00:00.000Z',
+    updatedAt: '2024-01-01T00:00:00.000Z',
+    description: '',
+    hasSharedLink: false,
+    isActivityEnabled: true,
+    shared: false,
+  }
+}
+
 function person() {
   return { id: PERSON, name: 'Cookie', birthDate: null, thumbnailPath: '/t.jpg', isHidden: false, otherPeople: [], sharedBy: [], sharedWith: [], updatedAt: '2024-01-01T00:00:00.000Z' }
 }
@@ -165,7 +181,15 @@ export function startFakeImmich(opts: { assets?: FakeAsset[]; apiKey?: string; p
       }
       if (p === '/api/search/statistics') return Response.json({ total: assets.filter((a) => matches(a, body)).length })
       if (p === '/api/memories') return Response.json([])
-      if (p === '/api/albums') return Response.json([])
+      if (p === '/api/albums') {
+        const inAlbum = !url.searchParams.has('assetId') || byId.has(url.searchParams.get('assetId')!)
+        return Response.json(inAlbum ? [albumJson(assets.length)] : [])
+      }
+      if (p === '/api/search/metadata') {
+        const inAlbum = (body.albumIds as string[] | undefined)?.includes(ALBUM) ?? true
+        const items = inAlbum && body.visibility !== 'archive' ? assets.map((a) => assetJson(a)) : []
+        return Response.json({ assets: { items, nextCursor: null, count: items.length, total: items.length } })
+      }
       if (p === '/api/tags') return Response.json([])
       if (p === '/api/people') return Response.json({ people: [person()], hasNextPage: false })
       if (p === '/api/faces') {

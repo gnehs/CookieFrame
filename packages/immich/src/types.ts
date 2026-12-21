@@ -75,6 +75,13 @@ export interface ImmichClient {
   getFaces(assetId: string): Promise<AssetFaceResponseDto[]>
   getMemories(forDate: Date): Promise<MemoryResponseDto[]>
   listAlbums(): Promise<AlbumResponseDto[]>
+  /** Albums containing the asset (GET /albums?assetId=, v3.3+ and v4). */
+  albumsForAsset(assetId: string): Promise<AlbumResponseDto[]>
+  /**
+   * Ids of every asset in the album, archived ones included. Album detail carries no assets in v3.3+
+   * or v4, so this pages /search/metadata by cursor and keeps only `id`.
+   */
+  albumAssetIds(albumId: string): Promise<Set<string>>
   listPeople(): Promise<PersonResponseDto[]>
   listTags(): Promise<TagResponseDto[]>
   personThumbnail(personId: string): Promise<Fetched>
