@@ -1,0 +1,10 @@
+{
+  "name": "@cookieframe/frame",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "bun test test/" },
+  "devDependencies": {
+    "@playwright/test": "^1.50.0",
+    "acorn": "^8.14.0"
+  }
+}
