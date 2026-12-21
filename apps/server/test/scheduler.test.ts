@@ -1,0 +1,176 @@
+import { describe, expect, test } from 'bun:test'
+import { DeviceSettings, toDeviceId, type Layout, type PreparedPhoto, type RenderRequest, type RenderResult } from '@cookieframe/shared'
+import { DEFAULT_TIMING } from '../src/config'
+import type { Device, DeviceService } from '../src/devices/service'
+import type { LayoutStore } from '../src/frame/layouts'
+import { FrameScheduler } from '../src/frame/scheduler'
+import type { Candidate, Selector } from '../src/library/selector'
+import { NotificationCenter } from '../src/notify/service'
+import type { PhotoPipeline } from '../src/photos/pipeline'
+import type { CalendarProvider } from '../src/providers/calendar'
+import type { WeatherProvider } from '../src/providers/weather'
+import { FakeClock } from './helpers/harness'
+
+const ID = toDeviceId('frame')
+// 2026-12-21 21:59:30 in Asia/Taipei (13:59:30Z).
+const START = Date.UTC(2026, 11, 21, 13, 59, 30)
+
+function setup(settings: Partial<DeviceSettings> = {}, interval = 45, matte: Uint8Array | null = null) {
+  const clock = new FakeClock(START)
+  const renders: { at: number; req: RenderRequest }[] = []
+  const device: Device = {
+    id: ID,
+    clientIdentifier: 'frame',
+    reported: { width: 800, height: 480, dpr: 1 },
+    userAgent: '',
+    settings: DeviceSettings.parse({ nightStart: '22:00', nightEnd: '07:00', ...settings }),
+    lastSeenAt: null,
+    createdAt: new Date(START),
+  }
+  let n = 0
+  const stored = new Map<string, Layout>()
+  const selector = {
+    pickNext: async () => ({ asset: { id: `asset-${++n}` }, account: {} }) as unknown as Candidate,
+  } as unknown as Selector
+  const pipeline = {
+    prepare: async (c: Candidate): Promise<PreparedPhoto> => ({
+      meta: { assetId: c.asset.id, width: 4, height: 3, takenAt: null, city: '', country: '', description: '', faces: [] },
+      source: new Uint8Array(),
+      matte,
+    }),
+  } as unknown as PhotoPipeline
+  let scheduler!: FrameScheduler
+  const notifications = new NotificationCenter((ids) => scheduler.invalidate(ids), () => clock.now())
+  scheduler = new FrameScheduler({
+    clock,
+    timing: DEFAULT_TIMING,
+    timeZone: 'Asia/Taipei',
+    devices: { get: () => device } as unknown as DeviceService,
+    selector,
+    pipeline,
+    notifications,
+    weather: { forRender: async () => null } as unknown as WeatherProvider,
+    calendar: { forRender: async () => [] } as unknown as CalendarProvider,
+    layouts: { get: (assetId: string) => stored.get(assetId) ?? null, put: (assetId: string, _s: unknown, _t: unknown, l: Layout) => stored.set(assetId, l) } as unknown as LayoutStore,
+    render: async (req): Promise<RenderResult> => {
+      renders.push({ at: clock.now(), req })
+      const layout: Layout | null = req.photo ? (req.layout ?? { crop: null, pairedAssetId: null, clockAnchor: 'top-left', occlusionAllowed: true }) : null
+      return { jpeg: new Uint8Array([renders.length]), layout, occlusionRejectReason: null }
+    },
+    interval: () => interval,
+    log: () => {},
+  })
+  return { clock, renders, scheduler, notifications, stored }
+}
+
+describe('scheduler (§7.1)', () => {
+  test('pre-renders before the minute and publishes exactly at :00', async () => {
+    const { clock, renders, scheduler } = setup()
+    scheduler.touch(ID)
+    await clock.advance(0)
+    expect(renders).toHaveLength(1)
+    const first = scheduler.currentFrame(ID)!
+    const boundary = Date.UTC(2026, 11, 21, 14, 0, 0)
+
+    await clock.advance(boundary - DEFAULT_TIMING.preRenderLeadMs - clock.now())
+    expect(renders).toHaveLength(2)
+    expect(renders[1]!.at).toBe(boundary - DEFAULT_TIMING.preRenderLeadMs)
+    expect(renders[1]!.req.now.getTime()).toBe(boundary)
+    expect(scheduler.currentFrame(ID)!.id).toBe(first.id)
+
+    const waiter = scheduler.waitNext(ID, first.id)
+    await clock.advance(boundary - 1 - clock.now())
+    expect(scheduler.currentFrame(ID)!.id).toBe(first.id)
+    await clock.advance(1)
+    const published = await waiter
+    expect(published!.shows).toBe(boundary)
+    expect(clock.now()).toBe(boundary)
+  })
+
+  test('a change after the pre-render makes the boundary re-render instead of publishing a stale frame', async () => {
+    const { clock, renders, scheduler, notifications } = setup()
+    scheduler.touch(ID)
+    await clock.advance(25_000)
+    const before = renders.length
+    notifications.add({ title: 'Doorbell', durationSec: 30, priority: 'high', devices: [] }, null)
+    await clock.advance(0)
+    expect(renders.at(-1)!.req.notification?.title).toBe('Doorbell')
+    await clock.advance(5_000)
+    expect(renders.length).toBe(before + 2)
+    expect(renders.at(-1)!.at).toBe(Date.UTC(2026, 11, 21, 14, 0, 0))
+    expect(renders.at(-1)!.req.notification?.title).toBe('Doorbell')
+  })
+
+  test('changes photo every Interval seconds', async () => {
+    const { clock, renders, scheduler } = setup({}, 20)
+    scheduler.touch(ID)
+    await clock.advance(0)
+    const photo = () => renders.at(-1)!.req.photo!.meta.assetId
+    expect(photo()).toBe('asset-1')
+    await clock.advance(20_000)
+    expect(photo()).toBe('asset-2')
+    await clock.advance(20_000)
+    expect(photo()).toBe('asset-3')
+  })
+
+  test('pause stops photo changes but the clock keeps updating', async () => {
+    const { clock, renders, scheduler } = setup({}, 20)
+    scheduler.touch(ID)
+    await clock.advance(0)
+    scheduler.input(ID, 'pause')
+    await clock.advance(90_000)
+    expect(new Set(renders.map((r) => r.req.photo?.meta.assetId))).toEqual(new Set(['asset-1']))
+    expect(renders.filter((r) => r.req.now.getUTCSeconds() === 0).length).toBeGreaterThanOrEqual(1)
+  })
+
+  test('switches to the night theme at NightStart', async () => {
+    const { clock, renders, scheduler } = setup({ theme: 'lockscreen', nightTheme: 'night' })
+    scheduler.touch(ID)
+    await clock.advance(0)
+    expect(renders.at(-1)!.req.theme).toBe('lockscreen')
+    await clock.advance(30_000)
+    expect(renders.at(-1)!.req.theme).toBe('night')
+  })
+
+  test('stops rendering two minutes after the device was last seen, resumes on the next request', async () => {
+    const { clock, renders, scheduler } = setup({}, 3600)
+    scheduler.touch(ID)
+    await clock.advance(DEFAULT_TIMING.offlineMs + 60_000)
+    expect(scheduler.isRunning(ID)).toBe(false)
+    const count = renders.length
+    await clock.advance(10 * 60_000)
+    expect(renders.length).toBe(count)
+    const frame = scheduler.waitNext(ID, 'old')
+    await clock.advance(0)
+    expect((await frame)!.shows).toBe(clock.now())
+    expect(scheduler.isRunning(ID)).toBe(true)
+  })
+
+  test('normal notifications are hidden at night, high priority ones show', async () => {
+    const { clock, renders, scheduler, notifications } = setup({ nightStart: '21:00' })
+    scheduler.touch(ID)
+    await clock.advance(0)
+    notifications.add({ title: 'Laundry', durationSec: 30, priority: 'normal', devices: [] }, null)
+    await clock.advance(0)
+    expect(renders.at(-1)!.req.notification).toBeNull()
+    notifications.add({ title: 'Smoke', durationSec: 30, priority: 'high', devices: [] }, null)
+    await clock.advance(0)
+    expect(renders.at(-1)!.req.notification?.title).toBe('Smoke')
+  })
+
+  test('a layout computed without a matte is reused for that showing only, never persisted', async () => {
+    const plain = setup({ nightStart: '23:00' })
+    plain.scheduler.touch(ID)
+    await plain.clock.advance(30_000)
+    const [first, preRender] = plain.renders
+    expect(preRender!.req.photo!.meta.assetId).toBe(first!.req.photo!.meta.assetId)
+    expect(first!.req.layout).toBeNull()
+    expect(preRender!.req.layout).not.toBeNull()
+    expect(plain.stored.size).toBe(0)
+
+    const matted = setup({}, 45, new Uint8Array([1]))
+    matted.scheduler.touch(ID)
+    await matted.clock.advance(0)
+    expect([...matted.stored.keys()]).toEqual(['asset-1'])
+  })
+})

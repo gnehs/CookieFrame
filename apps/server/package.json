@@ -1,0 +1,30 @@
+{
+  "name": "@cookieframe/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "fetch-fonts": "bun scripts/fetch-fonts.ts",
+    "start": "bun src/main.ts",
+    "test:server": "bun test test/",
+    "db:generate": "drizzle-kit generate",
+    "fake-immich": "bun test/helpers/fake-immich.ts test-fixtures"
+  },
+  "dependencies": {
+    "@cookieframe/immich": "workspace:*",
+    "@cookieframe/shared": "workspace:*",
+    "@cookieframe/themes": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "hono": "5.0.4",
+    "ical.js": "2.2.1",
+    "p-queue": "10.0.0",
+    "sharp": "0.35.6",
+    "takumi-js": "2.23.2",
+    "thumbhash": "^0.1.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "drizzle-kit": "^0.31.11",
+    "pixelmatch": "^7.1.0",
+    "pngjs": "^7.0.0"
+  }
+}

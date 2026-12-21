@@ -1,0 +1,413 @@
+import type { DeviceId, FrameInput, Layout, PixelSize, PreparedPhoto, RenderRequest, ThemeId } from '@cookieframe/shared'
+import type { Clock, TimerHandle } from '../clock'
+import type { Timing } from '../config'
+import { renderSize, type Device, type DeviceService } from '../devices/service'
+import type { Candidate, Selector } from '../library/selector'
+import type { Asset } from '../library/types'
+import type { NotificationCenter } from '../notify/service'
+import { coverFrame, type PhotoPipeline } from '../photos/pipeline'
+import type { CalendarProvider } from '../providers/calendar'
+import type { WeatherProvider } from '../providers/weather'
+import { isNight, nextMinute } from '../time'
+import type { LayoutStore } from './layouts'
+import type { RenderFn } from './renderer'
+
+export interface Frame {
+  id: string
+  jpeg: Uint8Array
+  /** Time the frame shows (the minute boundary for pre-rendered frames). */
+  shows: number
+}
+
+interface PhotoSlot {
+  candidate: Candidate
+  prepared: PreparedPhoto
+  paired: { candidate: Candidate; prepared: PreparedPhoto } | null
+  /**
+   * Layouts that must not outlive this showing: computed without a matte (matting was down, and the
+   * crop would differ once it is back) or around this showing's paired photo.
+   */
+  layouts: Map<string, Layout>
+}
+
+interface Runtime {
+  id: DeviceId
+  running: boolean
+  lastSeen: number
+  frame: Frame | null
+  waiter: { resolve: (f: Frame | null) => void } | null
+  current: PhotoSlot | null
+  next: Promise<PhotoSlot | null> | null
+  back: PhotoSlot[]
+  paused: boolean
+  /** Bumped by every change that affects the picture; a pre-rendered frame from an older version is stale. */
+  version: number
+  pending: { frame: Frame; version: number } | null
+  minuteTimer: TimerHandle | null
+  publishTimer: TimerHandle | null
+  photoTimer: TimerHandle | null
+  chain: Promise<unknown>
+}
+
+export interface SchedulerDeps {
+  clock: Clock
+  timing: Timing
+  timeZone: string
+  devices: DeviceService
+  selector: Selector
+  pipeline: PhotoPipeline
+  notifications: NotificationCenter
+  weather: WeatherProvider
+  calendar: CalendarProvider
+  layouts: LayoutStore
+  render: RenderFn
+  /** Seconds between photo changes (General.Interval). */
+  interval: () => number
+  onPhotoShown?: (device: Device, asset: Asset) => void
+  log?: (m: string) => void
+}
+
+const DEFAULT_SIZE: PixelSize = { width: 1920, height: 1080 }
+const BACK_STACK = 5
+
+const isPortraitAsset = (a: Asset): boolean => {
+  const w = a.width ?? a.exifInfo?.exifImageWidth
+  const h = a.height ?? a.exifInfo?.exifImageHeight
+  return !!w && !!h && h > w
+}
+
+/**
+ * §7.1 per-device frame production. Each online device pre-renders the next minute ahead of the
+ * boundary and publishes it exactly at :00, changes photo every Interval, re-renders immediately on
+ * notifications/input/admin changes, and stops two minutes after the device was last seen.
+ */
+export class FrameScheduler {
+  private runtimes = new Map<DeviceId, Runtime>()
+  private seq = 0
+  private readonly log: (m: string) => void
+
+  constructor(private readonly d: SchedulerDeps) {
+    this.log = d.log ?? console.error
+  }
+
+  private rt(id: DeviceId): Runtime {
+    let rt = this.runtimes.get(id)
+    if (!rt) {
+      rt = {
+        id,
+        running: false,
+        lastSeen: this.d.clock.now(),
+        frame: null,
+        waiter: null,
+        current: null,
+        next: null,
+        back: [],
+        paused: false,
+        version: 0,
+        pending: null,
+        minuteTimer: null,
+        publishTimer: null,
+        photoTimer: null,
+        chain: Promise.resolve(),
+      }
+      this.runtimes.set(id, rt)
+    }
+    return rt
+  }
+
+  /** Marks the device as seen and starts its loop if it was stopped. */
+  touch(id: DeviceId): void {
+    const rt = this.rt(id)
+    rt.lastSeen = this.d.clock.now()
+    if (!rt.running) this.start(rt)
+  }
+
+  isRunning(id: DeviceId): boolean {
+    return this.runtimes.get(id)?.running ?? false
+  }
+
+  status(id: DeviceId) {
+    const rt = this.runtimes.get(id)
+    if (!rt) return null
+    return { running: rt.running, frameId: rt.frame?.id ?? null, assetId: rt.current?.candidate.asset.id ?? null, paused: rt.paused, lastSeen: new Date(rt.lastSeen) }
+  }
+
+  private start(rt: Runtime): void {
+    rt.running = true
+    rt.version++
+    // A frame from before the device went offline shows a stale time; wait for a fresh one.
+    rt.frame = null
+    this.scheduleMinute(rt)
+    void this.serial(rt, async () => {
+      if (!rt.current) await this.advance(rt)
+      else this.schedulePhoto(rt)
+      await this.renderAndPublish(rt)
+    })
+  }
+
+  private stop(rt: Runtime): void {
+    rt.running = false
+    for (const t of [rt.minuteTimer, rt.publishTimer, rt.photoTimer]) if (t) this.d.clock.clearTimeout(t)
+    rt.minuteTimer = rt.publishTimer = rt.photoTimer = null
+    rt.pending = null
+    rt.next = null
+  }
+
+  stopAll(): void {
+    for (const rt of this.runtimes.values()) {
+      this.stop(rt)
+      rt.waiter?.resolve(null)
+    }
+  }
+
+  private serial<T>(rt: Runtime, fn: () => Promise<T>): Promise<T | undefined> {
+    const p = rt.chain.then(fn).catch((e) => {
+      this.log(`device ${rt.id}: ${(e as Error).stack ?? e}`)
+      return undefined
+    })
+    rt.chain = p
+    return p
+  }
+
+  private online(rt: Runtime): boolean {
+    return rt.waiter !== null || this.d.clock.now() - rt.lastSeen <= this.d.timing.offlineMs
+  }
+
+  // ── minute boundary ────────────────────────────────────────────────────────────────
+
+  private scheduleMinute(rt: Runtime): void {
+    const now = this.d.clock.now()
+    const boundary = nextMinute(now)
+    const renderAt = boundary - this.d.timing.preRenderLeadMs
+    rt.minuteTimer = this.d.clock.setTimeout(() => this.preRender(rt, boundary), Math.max(0, renderAt - now))
+  }
+
+  private preRender(rt: Runtime, boundary: number): void {
+    rt.minuteTimer = null
+    if (!rt.running) return
+    if (!this.online(rt)) {
+      this.log(`device ${rt.id} offline; rendering stopped`)
+      return this.stop(rt)
+    }
+    const version = rt.version
+    void this.serial(rt, async () => {
+      const frame = await this.renderFrame(rt, boundary)
+      if (frame) rt.pending = { frame, version }
+    })
+    rt.publishTimer = this.d.clock.setTimeout(() => this.publishBoundary(rt, boundary), Math.max(0, boundary - this.d.clock.now()))
+  }
+
+  private publishBoundary(rt: Runtime, boundary: number): void {
+    rt.publishTimer = null
+    if (!rt.running) return
+    const pending = rt.pending
+    rt.pending = null
+    if (pending && pending.version === rt.version && pending.frame.shows === boundary) this.publish(rt, pending.frame)
+    else void this.serial(rt, () => this.renderAndPublish(rt))
+    this.scheduleMinute(rt)
+  }
+
+  // ── photos ─────────────────────────────────────────────────────────────────────────
+
+  private schedulePhoto(rt: Runtime): void {
+    if (rt.photoTimer) this.d.clock.clearTimeout(rt.photoTimer)
+    rt.photoTimer = null
+    if (rt.paused || !rt.running) return
+    rt.photoTimer = this.d.clock.setTimeout(() => {
+      rt.photoTimer = null
+      if (!rt.running) return
+      void this.serial(rt, async () => {
+        await this.advance(rt)
+        await this.renderAndPublish(rt)
+      })
+    }, Math.max(1, this.d.interval()) * 1000)
+  }
+
+  private async prepareSlot(rt: Runtime, exclude: string | null): Promise<PhotoSlot | null> {
+    const device = this.d.devices.get(rt.id)
+    const size = (device && renderSize(device)) ?? DEFAULT_SIZE
+    const candidate = await this.d.selector.pickNext(rt.id, { accept: (a) => a.id !== exclude })
+    if (!candidate) return null
+    const prepared = await this.d.pipeline.prepare(candidate, size)
+    let paired: PhotoSlot['paired'] = null
+    const theme = device ? this.themeFor(device, this.d.clock.now()) : 'lockscreen'
+    if (theme === 'classic' && size.width > size.height && prepared.meta.height > prepared.meta.width) {
+      const other = await this.d.selector.pickNext(rt.id, { accept: (a) => a.id !== candidate.asset.id && isPortraitAsset(a), maxDraws: 10 })
+      if (other) paired = { candidate: other, prepared: await this.d.pipeline.prepare(other, size) }
+    }
+    return { candidate, prepared, paired, layouts: new Map() }
+  }
+
+  /** Moves to the prefetched photo (or prepares one now) and starts prefetching the one after (§2.1). */
+  private async advance(rt: Runtime): Promise<void> {
+    const pending = rt.next
+    rt.next = null
+    let slot = pending ? await pending.catch(() => null) : null
+    if (!slot) slot = await this.prepareSlot(rt, rt.current?.candidate.asset.id ?? null).catch((e) => {
+      this.log(`device ${rt.id}: no photo (${(e as Error).message})`)
+      return null
+    })
+    if (slot) {
+      if (rt.current) rt.back = [...rt.back, rt.current].slice(-BACK_STACK)
+      rt.current = slot
+      rt.version++
+      this.recordShown(rt, slot)
+    }
+    if (rt.running) {
+      const exclude = rt.current?.candidate.asset.id ?? null
+      rt.next = this.prepareSlot(rt, exclude).catch(() => null)
+      this.schedulePhoto(rt)
+    }
+  }
+
+  private recordShown(rt: Runtime, slot: PhotoSlot): void {
+    const device = this.d.devices.get(rt.id)
+    if (device) this.d.onPhotoShown?.(device, slot.candidate.asset)
+    if (slot.paired && device) this.d.onPhotoShown?.(device, slot.paired.candidate.asset)
+  }
+
+  private async previous(rt: Runtime): Promise<void> {
+    const prev = rt.back.pop()
+    if (!prev) return
+    if (rt.current) rt.next = Promise.resolve(rt.current)
+    rt.current = prev
+    rt.version++
+    this.schedulePhoto(rt)
+  }
+
+  // ── rendering ──────────────────────────────────────────────────────────────────────
+
+  themeFor(device: Device, at: number): ThemeId {
+    const s = device.settings
+    return isNight(new Date(at), s.nightStart, s.nightEnd, this.d.timeZone) ? s.nightTheme : s.theme
+  }
+
+  private async renderFrame(rt: Runtime, at: number): Promise<Frame | null> {
+    const device = this.d.devices.get(rt.id)
+    if (!device) return null
+    const size = renderSize(device) ?? DEFAULT_SIZE
+    const theme = this.themeFor(device, at)
+    const night = isNight(new Date(at), device.settings.nightStart, device.settings.nightEnd, this.d.timeZone)
+    const slot = rt.current
+    const assetId = slot?.candidate.asset.id ?? null
+    const [weather, events] = await Promise.all([this.d.weather.forRender().catch(() => null), this.d.calendar.forRender().catch(() => [])])
+    const req: RenderRequest = {
+      size,
+      rotation: device.settings.rotation,
+      theme,
+      options: device.settings.themeOptions,
+      calibration: device.settings.calibration,
+      now: new Date(at),
+      timeZone: this.d.timeZone,
+      photo: slot?.prepared ?? null,
+      pairedPhoto: slot?.paired?.prepared ?? null,
+      layout: null,
+      weather,
+      events,
+      notification: this.d.notifications.current(rt.id, night),
+      identify: null,
+    }
+    const persist = !!slot?.prepared.matte && !slot.paired
+    const localKey = `${size.width}x${size.height}|${theme}`
+    if (assetId) req.layout = persist ? this.d.layouts.get(assetId, size, theme) : (slot!.layouts.get(localKey) ?? null)
+    let jpeg: Uint8Array
+    try {
+      const result = await this.d.render(req)
+      jpeg = result.jpeg
+      if (assetId && result.layout && JSON.stringify(result.layout) !== JSON.stringify(req.layout)) {
+        if (persist) this.d.layouts.put(assetId, size, theme, result.layout)
+        else slot!.layouts.set(localKey, result.layout)
+      }
+    } catch (e) {
+      this.log(`device ${rt.id}: render failed: ${(e as Error).message}`)
+      if (rt.frame) return null
+      jpeg = await coverFrame(slot?.prepared.source ?? null, size, device.settings.calibration.jpegQuality)
+    }
+    return { id: `${at.toString(36)}-${(++this.seq).toString(36)}`, jpeg, shows: at }
+  }
+
+  private async renderAndPublish(rt: Runtime): Promise<void> {
+    if (!rt.running) return
+    const frame = await this.renderFrame(rt, this.d.clock.now())
+    if (frame) this.publish(rt, frame)
+  }
+
+  private publish(rt: Runtime, frame: Frame): void {
+    rt.frame = frame
+    const w = rt.waiter
+    rt.waiter = null
+    w?.resolve(frame)
+  }
+
+  /** Immediate re-render (notification, admin change). `null` means every running device. */
+  invalidate(ids: DeviceId[] | null): void {
+    const targets = ids === null ? [...this.runtimes.values()] : ids.map((id) => this.runtimes.get(id)).filter((r): r is Runtime => !!r)
+    for (const rt of targets) {
+      if (!rt.running) continue
+      rt.version++
+      void this.serial(rt, () => this.renderAndPublish(rt))
+    }
+  }
+
+  /** Accounts or filters changed: drop prepared photos so the next ones come from the new library. */
+  resetPhotos(): void {
+    for (const rt of this.runtimes.values()) {
+      rt.next = null
+      rt.back = []
+      if (!rt.running) rt.current = null
+    }
+  }
+
+  input(id: DeviceId, kind: FrameInput['kind']): void {
+    const rt = this.rt(id)
+    rt.lastSeen = this.d.clock.now()
+    if (!rt.running) return this.start(rt)
+    rt.version++
+    void this.serial(rt, async () => {
+      if (kind === 'next') await this.advance(rt)
+      else if (kind === 'previous') await this.previous(rt)
+      else if (kind === 'pause') {
+        rt.paused = !rt.paused
+        this.schedulePhoto(rt)
+      }
+      await this.renderAndPublish(rt)
+    })
+  }
+
+  /**
+   * §5.2 long-poll: returns at once when the current frame differs from `after`, otherwise waits for
+   * the next publish. Resolves null (→ 204) on timeout, when a newer request from the same device
+   * arrives, or when the client goes away.
+   */
+  waitNext(id: DeviceId, after: string, signal?: AbortSignal): Promise<Frame | null> {
+    this.touch(id)
+    const rt = this.rt(id)
+    if (rt.frame && rt.frame.id !== after) return Promise.resolve(rt.frame)
+    rt.waiter?.resolve(null)
+    return new Promise((resolve) => {
+      let settled = false
+      const timer = this.d.clock.setTimeout(() => done(null), this.d.timing.longPollMs)
+      const done = (f: Frame | null) => {
+        if (settled) return
+        settled = true
+        this.d.clock.clearTimeout(timer)
+        if (rt.waiter === waiter) rt.waiter = null
+        rt.lastSeen = this.d.clock.now()
+        resolve(f)
+      }
+      const waiter = { resolve: done }
+      rt.waiter = waiter
+      signal?.addEventListener('abort', () => done(null), { once: true })
+    })
+  }
+
+  currentFrame(id: DeviceId): Frame | null {
+    return this.runtimes.get(id)?.frame ?? null
+  }
+
+  /** §6.3 fallback: the current photo filling the screen, no clock. */
+  async fallback(device: Device): Promise<Uint8Array> {
+    const rt = this.runtimes.get(device.id)
+    return coverFrame(rt?.current?.prepared.source ?? null, renderSize(device) ?? DEFAULT_SIZE, device.settings.calibration.jpegQuality)
+  }
+}
