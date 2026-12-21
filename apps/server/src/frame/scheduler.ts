@@ -30,6 +30,9 @@ interface PhotoSlot {
   layouts: Map<string, Layout>
 }
 
+/** How long the photo info card stays up after an `info` input. */
+export const INFO_VISIBLE_MS = 15_000
+
 interface Runtime {
   id: DeviceId
   running: boolean
@@ -40,6 +43,8 @@ interface Runtime {
   next: Promise<PhotoSlot | null> | null
   back: PhotoSlot[]
   paused: boolean
+  showInfo: boolean
+  infoTimer: TimerHandle | null
   /** Bumped by every change that affects the picture; a pre-rendered frame from an older version is stale. */
   version: number
   pending: { frame: Frame; version: number } | null
@@ -47,6 +52,8 @@ interface Runtime {
   publishTimer: TimerHandle | null
   photoTimer: TimerHandle | null
   chain: Promise<unknown>
+  /** Admin "identify": the test pattern shows until this clock time. */
+  identifyUntil: number
 }
 
 export interface SchedulerDeps {
@@ -103,12 +110,15 @@ export class FrameScheduler {
         next: null,
         back: [],
         paused: false,
+        showInfo: false,
+        infoTimer: null,
         version: 0,
         pending: null,
         minuteTimer: null,
         publishTimer: null,
         photoTimer: null,
         chain: Promise.resolve(),
+        identifyUntil: 0,
       }
       this.runtimes.set(id, rt)
     }
@@ -147,8 +157,9 @@ export class FrameScheduler {
 
   private stop(rt: Runtime): void {
     rt.running = false
-    for (const t of [rt.minuteTimer, rt.publishTimer, rt.photoTimer]) if (t) this.d.clock.clearTimeout(t)
-    rt.minuteTimer = rt.publishTimer = rt.photoTimer = null
+    for (const t of [rt.minuteTimer, rt.publishTimer, rt.photoTimer, rt.infoTimer]) if (t) this.d.clock.clearTimeout(t)
+    rt.minuteTimer = rt.publishTimer = rt.photoTimer = rt.infoTimer = null
+    rt.showInfo = false
     rt.pending = null
     rt.next = null
   }
@@ -240,6 +251,7 @@ export class FrameScheduler {
 
   /** Moves to the prefetched photo (or prepares one now) and starts prefetching the one after (§2.1). */
   private async advance(rt: Runtime): Promise<void> {
+    this.setInfo(rt, false)
     const pending = rt.next
     rt.next = null
     let slot = pending ? await pending.catch(() => null) : null
@@ -267,6 +279,7 @@ export class FrameScheduler {
   }
 
   private async previous(rt: Runtime): Promise<void> {
+    this.setInfo(rt, false)
     const prev = rt.back.pop()
     if (!prev) return
     if (rt.current) rt.next = Promise.resolve(rt.current)
@@ -305,7 +318,8 @@ export class FrameScheduler {
       weather,
       events,
       notification: this.d.notifications.current(rt.id, night),
-      identify: null,
+      identify: rt.identifyUntil > this.d.clock.now() ? { name: device.settings.name || device.clientIdentifier } : null,
+      showInfo: rt.showInfo,
     }
     const persist = !!slot?.prepared.matte && !slot.paired
     const localKey = `${size.width}x${size.height}|${theme}`
@@ -349,6 +363,16 @@ export class FrameScheduler {
     }
   }
 
+  /** §6.1 step 4: show the name, resolution and 1px line test pattern for `seconds`, then return to the normal frame. */
+  identify(id: DeviceId, seconds = 10): void {
+    const rt = this.rt(id)
+    rt.lastSeen = this.d.clock.now()
+    rt.identifyUntil = this.d.clock.now() + seconds * 1000
+    if (!rt.running) this.start(rt)
+    else this.invalidate([id])
+    this.d.clock.setTimeout(() => this.invalidate([id]), seconds * 1000)
+  }
+
   /** Accounts or filters changed: drop prepared photos so the next ones come from the new library. */
   resetPhotos(): void {
     for (const rt of this.runtimes.values()) {
@@ -356,6 +380,21 @@ export class FrameScheduler {
       rt.back = []
       if (!rt.running) rt.current = null
     }
+  }
+
+  /** Shows or hides the info card; a shown card hides itself and re-renders after INFO_VISIBLE_MS. */
+  private setInfo(rt: Runtime, on: boolean): void {
+    if (rt.infoTimer) this.d.clock.clearTimeout(rt.infoTimer)
+    rt.infoTimer = null
+    rt.showInfo = on
+    if (!on) return
+    rt.infoTimer = this.d.clock.setTimeout(() => {
+      rt.infoTimer = null
+      rt.showInfo = false
+      if (!rt.running) return
+      rt.version++
+      void this.serial(rt, () => this.renderAndPublish(rt))
+    }, INFO_VISIBLE_MS)
   }
 
   input(id: DeviceId, kind: FrameInput['kind']): void {
@@ -366,6 +405,7 @@ export class FrameScheduler {
     void this.serial(rt, async () => {
       if (kind === 'next') await this.advance(rt)
       else if (kind === 'previous') await this.previous(rt)
+      else if (kind === 'info') this.setInfo(rt, !rt.showInfo)
       else if (kind === 'pause') {
         rt.paused = !rt.paused
         this.schedulePhoto(rt)

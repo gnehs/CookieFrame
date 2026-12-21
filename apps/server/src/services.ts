@@ -57,6 +57,7 @@ export interface Services {
   notifications: NotificationCenter
   devices: DeviceService
   layouts: LayoutStore
+  render: RenderFn
   scheduler: FrameScheduler
   /** §4.1: on boot, after settings save, every 6 h. */
   checkHealth: () => Promise<void>
@@ -76,7 +77,6 @@ export async function createServices(config: ServerConfig, o: ServiceOverrides =
   const clientFor = (a: AccountSettings) => clientFactory({ url: a.ImmichServerUrl, apiKey: a.ApiKey })
   const accounts = new Accounts(clientFactory)
   accounts.rebuild(settings.current.Accounts)
-  for (const a of settings.current.Accounts) if (a.ExcludedAlbums.length) log(`Account ${a.ImmichServerUrl}: ExcludedAlbums is not supported by the Immich adapter yet and is ignored.`)
 
   const analyzer = new PhotoAnalyzer(db, () => settings.cookieFrame.Filters)
   const history = new History(db)
@@ -97,6 +97,7 @@ export async function createServices(config: ServerConfig, o: ServiceOverrides =
   const devices = new DeviceService(db, () => settings.cookieFrame.DeviceDefaults)
   const layouts = new LayoutStore(db)
 
+  const render = o.render ?? (await loadRenderer())
   let scheduler!: FrameScheduler
   const notifications = new NotificationCenter((ids) => scheduler.invalidate(ids))
   scheduler = new FrameScheduler({
@@ -110,7 +111,7 @@ export async function createServices(config: ServerConfig, o: ServiceOverrides =
     weather,
     calendar,
     layouts,
-    render: o.render ?? (await loadRenderer()),
+    render,
     interval: () => settings.current.General.Interval,
     onPhotoShown: (device, asset) => {
       history.add(device.id, asset.id)
@@ -157,6 +158,7 @@ export async function createServices(config: ServerConfig, o: ServiceOverrides =
     notifications,
     devices,
     layouts,
+    render,
     scheduler,
     checkHealth,
     dispose: () => {

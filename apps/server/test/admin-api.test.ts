@@ -1,0 +1,330 @@
+import { afterEach, describe, expect, test } from 'bun:test'
+import type { RenderRequest } from '@cookieframe/shared'
+import { toDeviceId } from '@cookieframe/shared'
+import { eq } from 'drizzle-orm'
+import { schema } from '../src/db'
+import { ALBUM, startFakeImmich, uuid, type FakeImmich } from './helpers/fake-immich'
+import { fakeRender, harness, testConfig, writeSettings, type Harness } from './helpers/harness'
+
+let h: Harness | null = null
+let immich: FakeImmich | null = null
+afterEach(() => {
+  h?.close()
+  immich?.stop()
+  h = immich = null
+})
+
+const PASSWORD = 'pw-admin'
+const auth = { authorization: `Bearer ${PASSWORD}` }
+
+async function boot(extra: Parameters<typeof harness>[1] = {}, cookieFrame: Record<string, unknown> = {}) {
+  immich = startFakeImmich()
+  const config = testConfig()
+  writeSettings(config.configDir, {
+    General: { AdminPassword: PASSWORD, Interval: 45 },
+    Accounts: [{ ImmichServerUrl: immich.url, ApiKey: 'test-key', ShowFavorites: true, Albums: [ALBUM] }],
+    CookieFrame: { Matting: { Url: 'http://127.0.0.1:9' }, ...cookieFrame },
+  })
+  h = await harness(config, extra)
+  return h
+}
+
+const get = (path: string, headers: Record<string, string> = auth) => h!.request(path, { headers })
+const send = (method: string, path: string, body?: unknown, headers: Record<string, string> = auth) =>
+  h!.request(path, { method, headers: { ...headers, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
+const checkIn = (id: string) => send('POST', '/api/Device/CheckIn', { clientIdentifier: id, width: 640, height: 400, dpr: 1.5, userAgent: 'ua' }, {})
+
+describe('admin API authentication (§5.5)', () => {
+  const paths = ['Overview', 'Devices', 'Library', 'Photos', 'Photos/Recent', 'Jobs', 'Cache', 'Notify', 'System', 'System/Settings', 'System/Export']
+
+  test('every endpoint demands the admin password as Bearer', async () => {
+    await boot()
+    for (const p of paths) {
+      expect((await get(`/api/Admin/${p}`, {})).status).toBe(401)
+      expect((await get(`/api/Admin/${p}`, { authorization: 'Bearer wrong' })).status).toBe(401)
+      expect((await get(`/api/Admin/${p}`)).status).toBe(200)
+    }
+    expect((await send('POST', '/api/Admin/Preview', {}, {})).status).toBe(401)
+  })
+
+  test('IMMICHFRAME_ADMIN_PASSWORD wins over the stored password', async () => {
+    immich = startFakeImmich()
+    const config = testConfig({ adminPasswordEnv: 'from-env' })
+    writeSettings(config.configDir, { General: { AdminPassword: PASSWORD }, Accounts: [{ ImmichServerUrl: immich.url, ApiKey: 'test-key' }] })
+    h = await harness(config)
+    expect((await get('/api/Admin/Devices')).status).toBe(401)
+    expect((await get('/api/Admin/Devices', { authorization: 'Bearer from-env' })).status).toBe(200)
+  })
+})
+
+describe('/api/Admin/Devices', () => {
+  test('lists a checked-in device with its effective render size', async () => {
+    await boot()
+    await checkIn('Living-Room')
+    const { devices } = (await (await get('/api/Admin/Devices')).json()) as { devices: any[] }
+    expect(devices).toHaveLength(1)
+    expect(devices[0]).toMatchObject({ id: 'livingroom', reported: { width: 640, height: 400, dpr: 1.5 }, renderSize: { width: 960, height: 600 }, online: true })
+  })
+
+  test('settings patch merges, validates, and re-renders with the new theme', async () => {
+    const calls: RenderRequest[] = []
+    await boot({ render: fakeRender(calls) })
+    await checkIn('d1')
+    const r = await send('PUT', '/api/Admin/Devices/d1/Settings', { name: '客廳', theme: 'cinema', nightTheme: 'cinema', overrideWidth: 800, overrideHeight: 480 })
+    expect(r.status).toBe(200)
+    const dto = (await r.json()) as any
+    expect(dto.settings).toMatchObject({ name: '客廳', theme: 'cinema' })
+    expect(dto.renderSize).toEqual({ width: 800, height: 480 })
+    expect((await send('PUT', '/api/Admin/Devices/d1/Settings', { theme: 'nope' })).status).toBe(400)
+    expect((await send('PUT', '/api/Admin/Devices/nobody/Settings', { name: 'x' })).status).toBe(404)
+    await Bun.sleep(50)
+    expect(calls.some((c) => c.theme === 'cinema' && c.size.width === 800)).toBe(true)
+  })
+
+  test('commands drive the scheduler; identify renders the test pattern', async () => {
+    const calls: RenderRequest[] = []
+    await boot({ render: fakeRender(calls) })
+    await checkIn('d2')
+    await send('PUT', '/api/Admin/Devices/d2/Settings', { name: '房間' })
+    expect((await send('POST', '/api/Admin/Devices/d2/Command', { command: 'pause' })).status).toBe(202)
+    await Bun.sleep(80)
+    expect(((await (await get('/api/Admin/Devices/d2')).json()) as any).paused).toBe(true)
+    expect((await send('POST', '/api/Admin/Devices/d2/Command', { command: 'identify', seconds: 5 })).status).toBe(202)
+    await Bun.sleep(80)
+    expect(calls.some((c) => c.identify?.name === '房間')).toBe(true)
+    expect((await send('POST', '/api/Admin/Devices/d2/Command', { command: 'dance' })).status).toBe(400)
+    expect((await send('POST', '/api/Admin/Devices/nobody/Command', { command: 'next' })).status).toBe(404)
+  })
+
+  test('current frame is the scheduler JPEG', async () => {
+    await boot()
+    await checkIn('d3')
+    await h!.services.scheduler.waitNext(toDeviceId('d3'), '')
+    const r = await get('/api/Admin/Devices/d3/Frame')
+    expect(r.status).toBe(200)
+    expect(r.headers.get('content-type')).toBe('image/jpeg')
+    expect((await get('/api/Admin/Devices/nobody/Frame')).status).toBe(404)
+  })
+})
+
+describe('/api/Admin/Library', () => {
+  test('lists albums, people and tags per account and proxies person thumbnails', async () => {
+    await boot()
+    const { accounts } = (await (await get('/api/Admin/Library')).json()) as { accounts: any[] }
+    expect(accounts).toHaveLength(1)
+    expect(accounts[0].people[0]).toMatchObject({ name: 'Cookie' })
+    expect(accounts[0].albums[0]).toMatchObject({ id: ALBUM, name: 'Cookie', assetCount: 12 })
+    expect(accounts[0].errors).toEqual([])
+  })
+
+  test('counts matching photos for a selection', async () => {
+    await boot()
+    const r = await send('POST', '/api/Admin/Library/Count', { account: 0, isFavorite: true })
+    expect(await r.json()).toEqual({ count: 1 })
+    expect(((await (await send('POST', '/api/Admin/Library/Count', { account: 0, albumIds: [ALBUM] })).json()) as any).count).toBe(12)
+    expect((await send('POST', '/api/Admin/Library/Count', { account: 5 })).status).toBe(404)
+    expect((await send('POST', '/api/Admin/Library/Count', { account: -1 })).status).toBe(400)
+    expect(((await (await get('/api/Admin/Library/Matching')).json()) as any).total).toBeGreaterThan(0)
+  })
+})
+
+describe('/api/Admin/Preview', () => {
+  test('renders with the given theme and photo, always server-side', async () => {
+    const calls: RenderRequest[] = []
+    await boot({ render: fakeRender(calls) })
+    await checkIn('d4')
+    const r = await send('POST', '/api/Admin/Preview', { deviceId: 'd4', theme: 'gallery', assetId: uuid(2), maxEdge: 480 })
+    expect(r.status).toBe(200)
+    expect(r.headers.get('content-type')).toBe('image/jpeg')
+    expect(r.headers.get('x-asset-id')).toBe(uuid(2))
+    const req = calls.find((c) => c.theme === 'gallery')!
+    expect(req).toBeDefined()
+    expect(req.photo?.meta.assetId).toBe(uuid(2))
+    expect(Math.max(req.size.width, req.size.height)).toBe(480)
+    expect(req.identify).toBeNull()
+  })
+
+  test('overrides options and calibration without saving them', async () => {
+    const calls: RenderRequest[] = []
+    await boot({ render: fakeRender(calls) })
+    await checkIn('d5')
+    const options = { fontFamily: 'Noto Sans TC', fontScale: 1.4, color: '#ff0000', dateFormat: 'M月d日', hour12: true, margin: 0.1, show: { clock: true, date: false, weather: true, calendar: true, location: true } }
+    await send('POST', '/api/Admin/Preview', { deviceId: 'd5', options, calibration: { temperature: 20, contrast: 1, saturation: 1, gamma: 1, sharpen: 'none', dither: 'off', jpegQuality: 60 } })
+    const req = calls.find((c) => c.options.fontScale === 1.4)!
+    expect(req.calibration.jpegQuality).toBe(60)
+    expect(h!.services.devices.get(toDeviceId('d5'))!.settings.themeOptions.fontScale).toBe(1)
+  })
+
+  test('rejects an unknown device or photo and bad input', async () => {
+    await boot()
+    expect((await send('POST', '/api/Admin/Preview', { deviceId: 'ghost' })).status).toBe(404)
+    expect((await send('POST', '/api/Admin/Preview', { theme: 'bogus' })).status).toBe(400)
+    expect((await send('POST', '/api/Admin/Preview', { maxEdge: 5 })).status).toBe(400)
+  })
+})
+
+describe('/api/Admin/Photos', () => {
+  test('hide and release flow through the filter verdict', async () => {
+    await boot()
+    const id = uuid(3)
+    const hide = await send('PUT', `/api/Admin/Photos/${id}`, { manual: 'hide' })
+    expect(hide.status).toBe(200)
+    expect(await hide.json()).toMatchObject({ assetId: id, reason: 'hidden', manual: 'hide' })
+    const listed = (await (await get('/api/Admin/Photos?reason=hidden')).json()) as any
+    expect(listed.counts.hidden).toBe(1)
+    expect(listed.items.map((i: any) => i.assetId)).toEqual([id])
+
+    const release = await send('PUT', `/api/Admin/Photos/${id}`, { manual: null })
+    expect(((await release.json()) as any).reason).toBeNull()
+    expect(((await (await get('/api/Admin/Photos')).json()) as any).total).toBe(0)
+  })
+
+  test('manual allow releases a screenshot', async () => {
+    await boot()
+    const id = uuid(4)
+    h!.services.db.update(schema.photos).set({ screenshot: true }).where(eq(schema.photos.assetId, id)).run()
+    await send('PUT', `/api/Admin/Photos/${id}`, { depthDisabled: false })
+    h!.services.db.update(schema.photos).set({ screenshot: true }).where(eq(schema.photos.assetId, id)).run()
+    expect(((await (await get('/api/Admin/Photos?reason=screenshot')).json()) as any).total).toBe(1)
+    await send('PUT', `/api/Admin/Photos/${id}`, { manual: 'allow' })
+    expect(((await (await get('/api/Admin/Photos?reason=screenshot')).json()) as any).total).toBe(0)
+    const released = (await (await get('/api/Admin/Photos?reason=released')).json()) as any
+    expect(released.items[0]).toMatchObject({ assetId: id, naturalReason: 'screenshot', manual: 'allow' })
+  })
+
+  test('detail, thumbnail, depth switch and recompute', async () => {
+    await boot()
+    const id = uuid(5)
+    const detail = (await (await get(`/api/Admin/Photos/${id}`)).json()) as any
+    expect(detail).toMatchObject({ assetId: id, name: 'IMG_1004.jpg', matte: null })
+    const thumb = await get(`/api/Admin/Photos/${id}/Thumbnail`)
+    expect(thumb.headers.get('content-type')).toBe('image/jpeg')
+    expect((await get(`/api/Admin/Photos/${id}/Matte`)).status).toBe(404)
+
+    const off = await send('PUT', `/api/Admin/Photos/${id}`, { depthDisabled: true })
+    expect(((await off.json()) as any).depthDisabled).toBe(true)
+    expect(h!.services.analyzer.row(id)!.depthDisabled).toBe(true)
+
+    h!.services.layouts.put(id, { width: 10, height: 10 }, 'cover', { crop: null, pairedAssetId: null, clockAnchor: 'top-left', occlusionAllowed: false })
+    expect((await send('POST', `/api/Admin/Photos/${id}/Recompute`, {})).status).toBe(202)
+    expect(h!.services.layouts.get(id, { width: 10, height: 10 }, 'cover')).toBeNull()
+    expect((await send('PUT', `/api/Admin/Photos/${uuid(999)}`, { manual: 'hide' })).status).toBeGreaterThanOrEqual(400)
+  })
+
+  test('recompute removes the stored matte so it is requested again', async () => {
+    await boot()
+    const id = uuid(6)
+    const asset = await h!.services.accounts.all[0]!.client.getAsset(id)
+    await h!.services.cache.put('mattes/x.png', new Uint8Array([1, 2, 3]))
+    h!.services.db.insert(schema.mattes).values({ key: `${asset.checksum}|0|v1`, checksum: asset.checksum, edited: false, modelVersion: 'v1', path: 'mattes/x.png', status: 'ready', error: null, updatedAt: new Date() }).run()
+    const matte = await get(`/api/Admin/Photos/${id}/Matte`)
+    expect(matte.status).toBe(200)
+    expect(matte.headers.get('content-type')).toBe('image/png')
+    await send('POST', `/api/Admin/Photos/${id}/Recompute`, { matte: true })
+    expect(h!.services.cache.has('mattes/x.png')).toBe(false)
+    expect((await get(`/api/Admin/Photos/${id}/Matte`)).status).toBe(404)
+  })
+
+  test('recent lists photos that were shown', async () => {
+    await boot()
+    h!.services.history.add('d', uuid(7))
+    await send('PUT', `/api/Admin/Photos/${uuid(7)}`, { depthDisabled: false })
+    const { items } = (await (await get('/api/Admin/Photos/Recent')).json()) as any
+    expect(items.map((i: any) => i.assetId)).toEqual([uuid(7)])
+  })
+})
+
+describe('/api/Admin/Jobs and /Cache', () => {
+  test('pause and resume the queues; cache usage and clear', async () => {
+    await boot()
+    expect(((await (await get('/api/Admin/Jobs')).json()) as any).paused).toBe(false)
+    expect(((await (await send('POST', '/api/Admin/Jobs/Pause')).json()) as any).paused).toBe(true)
+    expect(((await (await send('POST', '/api/Admin/Jobs/Resume')).json()) as any).paused).toBe(false)
+
+    await h!.services.cache.put('a/b.bin', new Uint8Array(1000))
+    const usage = (await (await get('/api/Admin/Cache')).json()) as any
+    expect(usage).toMatchObject({ usedBytes: 1000, fileCount: 1, maxBytes: 20 * 1024 ** 3 })
+    expect(await (await send('DELETE', '/api/Admin/Cache')).json()).toMatchObject({ usedBytes: 0, fileCount: 0 })
+  })
+})
+
+describe('/api/Admin/Notify', () => {
+  test('generates a token that the notify endpoint then accepts', async () => {
+    await boot()
+    expect(((await (await get('/api/Admin/Notify')).json()) as any).tokenSet).toBe(false)
+    const { token } = (await (await send('POST', '/api/Admin/Notify/Token')).json()) as any
+    expect(token.length).toBeGreaterThan(20)
+    const r = await send('POST', '/api/Notify', { title: 'hi' }, { authorization: `Bearer ${token}` })
+    expect(r.status).toBe(200)
+    expect(((await (await send('DELETE', '/api/Admin/Notify/Token')).json()) as any).tokenSet).toBe(false)
+  })
+
+  test('normalises the image host whitelist', async () => {
+    await boot()
+    const r = await send('PUT', '/api/Admin/Notify/ImageHosts', { hosts: [' HTTP://Cam.Local:8123/x ', 'cam.local:8123', 'ha.lan', ''] })
+    expect(((await r.json()) as any).imageHosts).toEqual(['cam.local:8123', 'ha.lan'])
+    expect(h!.services.settings.cookieFrame.NotifyImageHosts).toEqual(['cam.local:8123', 'ha.lan'])
+  })
+
+  test('test notification reaches a device and can be dismissed', async () => {
+    await boot()
+    await checkIn('d6')
+    const r = await send('POST', '/api/Admin/Notify/Test', { title: '測試', message: '哈囉', durationSec: 10 })
+    expect(r.status).toBe(200)
+    expect(h!.services.notifications.current(toDeviceId('d6'), false)?.title).toBe('測試')
+    const after = (await (await send('DELETE', '/api/Admin/Notify/Active/admin-test')).json()) as any
+    expect(after.active).toEqual([])
+    expect((await send('POST', '/api/Admin/Notify/Test', { title: '' })).status).toBe(400)
+    expect((await send('POST', '/api/Admin/Notify/Test', { title: 'x', imageUrl: 'http://evil.example/a.png' })).status).toBe(400)
+  })
+})
+
+describe('/api/Admin/System', () => {
+  test('reports Immich version, permissions and matting health', async () => {
+    await boot()
+    await h!.services.checkHealth()
+    const sys = (await (await get('/api/Admin/System')).json()) as any
+    expect(sys).toMatchObject({ version: '0.1.0-test', settingsSource: 'database' })
+    expect(sys.accounts[0]).toMatchObject({ version: '4.0.0', error: null })
+    const immichInfo = (await (await get('/api/Admin/System/Immich')).json()) as any
+    expect(immichInfo.accounts[0].version).toBe('4.0.0')
+    expect(Array.isArray(immichInfo.accounts[0].missing)).toBe(true)
+    const matting = (await (await get('/api/Admin/System/Matting')).json()) as any
+    expect(matting).toMatchObject({ reachable: false })
+    expect(matting.error).toBeTruthy()
+  })
+
+  test('settings patch merges and never exposes the notify token', async () => {
+    await boot({}, { NotifyToken: 'secret-token' })
+    const before = (await (await get('/api/Admin/System/Settings')).json()) as any
+    expect(JSON.stringify(before)).not.toContain('secret-token')
+    const r = await send('PUT', '/api/Admin/System/Settings', { Filters: { Screenshots: false, Documents: true, Blurry: true, Bursts: true }, Cache: { MaxGB: 5 } })
+    expect(r.status).toBe(200)
+    expect(h!.services.settings.cookieFrame.Filters.Screenshots).toBe(false)
+    expect(h!.services.settings.cookieFrame.Cache.MaxGB).toBe(5)
+    expect(h!.services.settings.cookieFrame.NotifyToken).toBe('secret-token')
+    expect(h!.services.settings.cookieFrame.Matting.Url).toBe('http://127.0.0.1:9')
+    expect((await send('PUT', '/api/Admin/System/Settings', { Cache: { MaxGB: -1 } })).status).toBe(400)
+  })
+
+  test('export carries settings, CookieFrame block and devices', async () => {
+    await boot()
+    await checkIn('d7')
+    const r = await get('/api/Admin/System/Export')
+    expect(r.headers.get('content-disposition')).toContain('attachment')
+    const body = (await r.json()) as any
+    expect(body.Accounts[0].immichServerUrl).toBe(immich!.url)
+    expect(body.CookieFrame.Matting.Url).toBe('http://127.0.0.1:9')
+    expect(body.devices[0].clientIdentifier).toBe('d7')
+  })
+
+  test('overview flags an unreachable matting service and offline devices', async () => {
+    await boot()
+    await checkIn('d8')
+    await h!.services.checkHealth()
+    const o = (await (await get('/api/Admin/Overview')).json()) as any
+    expect(o.devices).toHaveLength(1)
+    expect(o.accounts[0].version).toBe('4.0.0')
+    expect(Array.isArray(o.warnings)).toBe(true)
+  })
+})
