@@ -1,0 +1,9 @@
+node_modules/
+dist/
+/config/
+/cache/
+/models/
+*.sqlite
+.DS_Store
+__pycache__/
+.venv/

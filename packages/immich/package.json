@@ -1,0 +1,1 @@
+{ "name": "@cookieframe/immich", "private": true, "type": "module", "exports": { ".": "./src/index.ts" }, "dependencies": { "@immich/sdk": "4.0.0", "@cookieframe/shared": "workspace:*" } }

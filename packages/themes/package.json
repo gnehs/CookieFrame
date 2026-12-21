@@ -1,0 +1,1 @@
+{ "name": "@cookieframe/themes", "private": true, "type": "module", "exports": { ".": "./src/index.ts" }, "dependencies": { "takumi-js": "2.23.2", "@cookieframe/shared": "workspace:*" } }
