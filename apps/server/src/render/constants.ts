@@ -73,5 +73,32 @@ export const LAYOUT_WEIGHTS = {
   faceOffCentre: 0.5,
 } as const
 
+/**
+ * §7.2 subject-aware cropping from the matte. Scores are 0 … 1 shares of the subject kept in a
+ * crop; the head band is the top of the subject, where eyes and faces live.
+ */
+export const SUBJECT = {
+  /** Matte value (0–255) counted as subject for edges and the bounding box. */
+  alpha: 128,
+  /** Below this share of the source, the matte is noise and cropping ignores it. */
+  minMass: 0.005,
+  /** Head band depth below the subject's top, as a multiple of the subject's width. */
+  headDepth: 0.45,
+  /** Weights inside the subject score. */
+  head: 0.6,
+  body: 0.4,
+  /** Worst crop edge: share of it running through the subject, unless the subject already runs off that side. */
+  cut: 0.6,
+  /** Per crop edge: subject closer to it than `margin` (share of the crop side), scaled 0 … 1. */
+  jam: 0.2,
+  margin: 0.15,
+  /** With Immich faces, their share of the focus score; the matte subject gets the rest. */
+  faceShare: 0.6,
+  /** A crop must keep this much of the head band and of each named face, … */
+  minHeadKept: 0.97,
+  /** … and this much of the subject, or the photo is shown whole over a blurred backdrop. */
+  minBodyKept: 0.55,
+} as const
+
 /** Gap in px between two side-by-side portraits, at 1000 px canvas short side. */
 export const PAIR_GAP = 8

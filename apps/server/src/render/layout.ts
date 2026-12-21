@@ -11,7 +11,7 @@ import type {
   ThemeOptions,
 } from '@cookieframe/shared'
 import { themes, zonedParts, type Rect } from '@cookieframe/themes'
-import { LAYOUT_WEIGHTS as LW, MAX_UPSCALE, MIN_CROP_KEEP, PAIR_GAP } from './constants'
+import { LAYOUT_WEIGHTS as LW, MAX_UPSCALE, MIN_CROP_KEEP, PAIR_GAP, SUBJECT } from './constants'
 import { designSize, intersectArea, placementFor, sourceToCanvas, type Placement } from './geometry'
 import { alphaOf, checkOcclusion } from './occlusion'
 import { themeProps } from './props'
@@ -55,18 +55,95 @@ async function matteProbe(matte: Uint8Array): Promise<MatteProbe> {
   return { data: new Uint8Array(data), width: info.width, height: info.height }
 }
 
-function matteBox(m: MatteProbe): NormRect | null {
-  let x0 = m.width, y0 = m.height, x1 = -1, y1 = -1
-  for (let y = 0; y < m.height; y++)
-    for (let x = 0; x < m.width; x++)
-      if (m.data[y * m.width + x]! >= 128) {
+/** Matte resampled for crop scoring: integral images of subject mass, whole and head band only. */
+interface Subject {
+  width: number
+  height: number
+  mask: Uint8Array
+  mass: Float64Array
+  head: Float64Array
+  total: number
+  headTotal: number
+  box: NormRect
+}
+
+function subjectOf(m: MatteProbe): Subject | null {
+  const { width: w, height: h, data } = m
+  const mask = new Uint8Array(w * h)
+  let x0 = w, y0 = h, x1 = -1, y1 = -1
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      if (data[y * w + x]! >= SUBJECT.alpha) {
+        mask[y * w + x] = 1
         if (x < x0) x0 = x
         if (x > x1) x1 = x
         if (y < y0) y0 = y
         if (y > y1) y1 = y
       }
   if (x1 < 0) return null
-  return { x: x0 / m.width, y: y0 / m.height, w: (x1 - x0 + 1) / m.width, h: (y1 - y0 + 1) / m.height }
+  const headEnd = y0 + Math.max(1, Math.round(SUBJECT.headDepth * (x1 - x0 + 1)))
+  const mass = new Float64Array((w + 1) * (h + 1))
+  const head = new Float64Array((w + 1) * (h + 1))
+  for (let y = 0; y < h; y++) {
+    let row = 0
+    let headRow = 0
+    for (let x = 0; x < w; x++) {
+      const a = data[y * w + x]! / 255
+      row += a
+      if (y < headEnd) headRow += a
+      const i = (y + 1) * (w + 1) + x + 1
+      mass[i] = mass[i - w - 1]! + row
+      head[i] = head[i - w - 1]! + headRow
+    }
+  }
+  const total = mass[mass.length - 1]!
+  if (total < SUBJECT.minMass * w * h) return null
+  const box = { x: x0 / w, y: y0 / h, w: (x1 - x0 + 1) / w, h: (y1 - y0 + 1) / h }
+  return { width: w, height: h, mask, mass, head, total, headTotal: head[head.length - 1]!, box }
+}
+
+function rectSum(sat: Float64Array, w: number, x0: number, y0: number, x1: number, y1: number) {
+  const s = w + 1
+  return sat[y1 * s + x1]! - sat[y0 * s + x1]! - sat[y1 * s + x0]! + sat[y0 * s + x0]!
+}
+
+/** How a crop treats the subject: shares kept, edges newly slicing it, edges crowding it. */
+function subjectFit(s: Subject, crop: NormRect) {
+  const x0 = Math.round(crop.x * s.width)
+  const x1 = Math.round((crop.x + crop.w) * s.width)
+  const y0 = Math.round(crop.y * s.height)
+  const y1 = Math.round((crop.y + crop.h) * s.height)
+  const along = (fixed: number, from: number, to: number, vertical: boolean) => {
+    let n = 0
+    for (let i = from; i < to; i++) n += s.mask[vertical ? i * s.width + fixed : fixed * s.width + i]!
+    return n / Math.max(1, to - from)
+  }
+  const { box } = s
+  const px = 1 / s.width
+  const py = 1 / s.height
+  // A crop edge on the source edge, or parallel to a source edge the subject already runs off,
+  // cuts nothing the photographer did not already cut.
+  const edges = [
+    { inside: x0 > 0, offSource: box.x < px, cut: () => along(x0, y0, y1, true), gap: (box.x - crop.x) / crop.w },
+    { inside: x1 < s.width, offSource: box.x + box.w > 1 - px, cut: () => along(x1 - 1, y0, y1, true), gap: (crop.x + crop.w - box.x - box.w) / crop.w },
+    { inside: y0 > 0, offSource: box.y < py, cut: () => along(y0, x0, x1, false), gap: (box.y - crop.y) / crop.h },
+    { inside: y1 < s.height, offSource: box.y + box.h > 1 - py, cut: () => along(y1 - 1, x0, x1, false), gap: (crop.y + crop.h - box.y - box.h) / crop.h },
+  ]
+  let cut = 0
+  let jam = 0
+  for (const e of edges) {
+    if (!e.inside || e.offSource) continue
+    // The worst edge, not the sum: a subject wider than the crop is cut somewhere either way, and
+    // two shallow side cuts around a centred subject beat one deep cut beside a flush edge.
+    cut = Math.max(cut, e.cut())
+    if (e.gap >= 0 && e.gap < SUBJECT.margin) jam += 1 - e.gap / SUBJECT.margin
+  }
+  return {
+    head: rectSum(s.head, s.width, x0, y0, x1, y1) / s.headTotal,
+    body: rectSum(s.mass, s.width, x0, y0, x1, y1) / s.total,
+    cut,
+    jam,
+  }
 }
 
 /** Candidate crops for `aspect` (w/h in source px), or [] when §7.2 says show the whole photo. */
@@ -93,28 +170,47 @@ export function candidateCrops(source: PixelSize, target: Pick<Rect, 'w' | 'h'>)
   return out
 }
 
-/** §7.2 focus priority: named faces, then any faces, then the matte subject, then the centre. */
-function focusScore(meta: PhotoMeta, probe: MatteProbe | null, subject: NormRect | null) {
+type Focus = (crop: NormRect) => { score: number; keeps: boolean }
+
+/**
+ * §7.2 focus: faces (named first) and the matte subject both count. `keeps` is false when the crop
+ * cuts into a head or a named face, or loses too much of the subject; such crops are never used.
+ */
+function focusOf(meta: PhotoMeta, subject: Subject | null): Focus {
   const named = meta.faces.filter((f) => f.personName.trim())
   const faces = named.length ? named : meta.faces
-  if (faces.length) {
-    const cx = faces.reduce((s, f) => s + f.box.x + f.box.w / 2, 0) / faces.length
-    return (crop: NormRect) => {
-      let s = 0
-      for (const f of faces) s += intersectArea(f.box, crop) / (f.box.w * f.box.h)
-      // Composition: faces pulled toward the crop's horizontal centre.
-      const off = Math.abs((cx - crop.x) / crop.w - 0.5)
-      return s / faces.length - LW.faceOffCentre * off
+  const kept = (box: NormRect, crop: NormRect) => intersectArea(box, crop) / (box.w * box.h)
+  const cx = faces.reduce((s, f) => s + f.box.x + f.box.w / 2, 0) / faces.length
+  return (crop) => {
+    // Composition: faces pulled toward the crop's horizontal centre.
+    const faceScore = faces.length
+      ? faces.reduce((s, f) => s + kept(f.box, crop), 0) / faces.length -
+        LW.faceOffCentre * Math.abs((cx - crop.x) / crop.w - 0.5)
+      : null
+    const namedKept = named.every((f) => kept(f.box, crop) >= SUBJECT.minHeadKept)
+    if (!subject) {
+      const dx = crop.x + crop.w / 2 - 0.5
+      const dy = crop.y + crop.h / 2 - 0.5
+      return { score: faceScore ?? 1 - Math.min(1, Math.hypot(dx, dy) / 0.5), keeps: namedKept }
+    }
+    const fit = subjectFit(subject, crop)
+    const subjectScore =
+      SUBJECT.head * fit.head + SUBJECT.body * fit.body - SUBJECT.cut * fit.cut - SUBJECT.jam * fit.jam
+    return {
+      score: faceScore === null ? subjectScore : SUBJECT.faceShare * faceScore + (1 - SUBJECT.faceShare) * subjectScore,
+      keeps: namedKept && fit.head >= SUBJECT.minHeadKept && fit.body >= SUBJECT.minBodyKept,
     }
   }
-  if (probe && subject) {
-    return (crop: NormRect) => intersectArea(subject, crop) / (subject.w * subject.h)
+}
+
+/** Crops worth scoring, or [null] when none keeps the subject and the photo is shown whole. */
+function viableCrops(source: PixelSize, target: Pick<Rect, 'w' | 'h'>, focus: Focus) {
+  const out: { crop: NormRect | null; focus: number }[] = []
+  for (const crop of candidateCrops(source, target)) {
+    const f = focus(crop)
+    if (f.keeps) out.push({ crop, focus: f.score })
   }
-  return (crop: NormRect) => {
-    const dx = crop.x + crop.w / 2 - 0.5
-    const dy = crop.y + crop.h / 2 - 0.5
-    return 1 - Math.min(1, Math.hypot(dx, dy) / 0.5)
-  }
+  return out.length ? out : [{ crop: null, focus: 1 }]
 }
 
 /** Ink and matte resampled onto a coarse grid for scoring. */
@@ -210,21 +306,19 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
     }
   }
 
-  const useMatte = theme.needsMatte && input.photo.matte !== null && !pairedAssetId
-  const probe = useMatte ? await matteProbe(input.photo.matte!) : null
-  const subject = probe ? matteBox(probe) : null
-  const focus = focusScore(input.photo.meta, probe, subject)
-
-  const crops: (NormRect | null)[] =
-    theme.photoFit === 'contain' ? [null] : candidateCrops(source, target)
-  if (crops.length === 0) crops.push(null)
+  const matte = input.photo.matte ? await matteProbe(input.photo.matte) : null
+  // Occlusion stays with themes that cut the subject out; cropping uses the matte everywhere.
+  const probe = theme.needsMatte && !pairedAssetId ? matte : null
+  const focus = focusOf(input.photo.meta, matte && subjectOf(matte))
+  const crops =
+    theme.photoFit === 'contain' ? [{ crop: null, focus: 1 }] : viableCrops(source, target, focus)
 
   const anchors = theme.usesClockAnchor ? ANCHORS : (['top-center'] as ClockAnchor[])
   const timeZone = input.timeZone ?? process.env.TZ ?? 'Asia/Taipei'
 
   // Clock ink per anchor and sample time does not depend on the crop: render each once.
   const inks = new Map<ClockAnchor, { grids: ReturnType<typeof gridInk>[]; box: Rect | null }>()
-  if (theme.usesClockAnchor || useMatte) {
+  if (theme.usesClockAnchor || probe) {
     for (const anchor of anchors) {
       const grids: ReturnType<typeof gridInk>[] = []
       let box: Rect | null = null
@@ -243,10 +337,10 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
   }
 
   let best = { score: -Infinity, layout: fallback }
-  for (const crop of crops) {
+  for (const { crop, focus } of crops) {
     const placement = placementFor(crop, source, target)
     const kept = crop ? crop.w * crop.h : 1
-    const base = LW.focus * (crop ? focus(crop) : 1) + LW.kept * kept
+    const base = LW.focus * focus + LW.kept * kept
     const faces = input.photo.meta.faces.map((f) => sourceToCanvas(f.box, placement, rect))
     const matteGrid = probe ? gridMatte(probe, placement, rect, design) : null
     for (const anchor of anchors) {
@@ -279,10 +373,10 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
 /** Best crop by focus alone (no clock), e.g. for the second photo of a pair. Null = show whole. */
 export async function chooseCrop(photo: PreparedPhoto, target: Pick<Rect, 'w' | 'h'>): Promise<NormRect | null> {
   const source = await orientedSize(photo.source)
-  const focus = focusScore(photo.meta, null, null)
+  const subject = photo.matte ? subjectOf(await matteProbe(photo.matte)) : null
   let best: { s: number; crop: NormRect | null } = { s: -Infinity, crop: null }
-  for (const crop of candidateCrops(source, target)) {
-    const s = LW.focus * focus(crop) + LW.kept * crop.w * crop.h
+  for (const { crop, focus } of viableCrops(source, target, focusOf(photo.meta, subject))) {
+    const s = LW.focus * focus + LW.kept * (crop ? crop.w * crop.h : 1)
     if (s > best.s) best = { s, crop }
   }
   return best.crop
