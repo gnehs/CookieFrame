@@ -1,0 +1,136 @@
+import { describe, expect, test } from 'bun:test'
+import { join } from 'node:path'
+import pixelmatch from 'pixelmatch'
+import sharp from 'sharp'
+import type { RenderRequest, ThemeId } from '@cookieframe/shared'
+import { baseRequest, loadPhoto } from '../../test-fixtures/fixtures'
+import { renderFrame } from './index'
+
+const BASELINES = join(import.meta.dir, '..', '..', 'test-fixtures', 'baselines')
+const UPDATE = process.env.UPDATE_SNAPSHOTS === '1'
+/** Share of pixels allowed to differ beyond pixelmatch's per-pixel threshold. */
+const MAX_DIFF_RATIO = 0.002
+
+async function decode(jpeg: Uint8Array) {
+  const { data, info } = await sharp(jpeg).ensureAlpha().raw().toBuffer({ resolveWithObject: true })
+  return { data: new Uint8Array(data), width: info.width, height: info.height }
+}
+
+async function expectMatchesBaseline(name: string, jpeg: Uint8Array) {
+  const file = join(BASELINES, `${name}.jpg`)
+  if (UPDATE || !(await Bun.file(file).exists())) {
+    await Bun.write(file, jpeg)
+    return
+  }
+  const [a, b] = await Promise.all([decode(jpeg), decode(new Uint8Array(await Bun.file(file).arrayBuffer()))])
+  expect([a.width, a.height]).toEqual([b.width, b.height])
+  const diff = pixelmatch(a.data, b.data, undefined, a.width, a.height, { threshold: 0.1 })
+  expect(diff / (a.width * a.height)).toBeLessThanOrEqual(MAX_DIFF_RATIO)
+}
+
+const THEMES: ThemeId[] = ['classic', 'lockscreen', 'cover', 'gallery', 'agenda', 'cinema', 'night']
+const SIZES = [
+  { width: 960, height: 540 },
+  { width: 540, height: 960 },
+]
+
+describe('theme snapshots (fixed photo and time)', () => {
+  for (const theme of THEMES)
+    for (const size of SIZES) {
+      test(`${theme} ${size.width}x${size.height}`, async () => {
+        const req = baseRequest(theme, size)
+        req.photo = await loadPhoto(size.width > size.height ? 'person-landscape' : 'person-portrait')
+        const res = await renderFrame(req)
+        expect([...res.jpeg.subarray(0, 2)]).toEqual([0xff, 0xd8])
+        await expectMatchesBaseline(`${theme}-${size.width}x${size.height}`, res.jpeg)
+      })
+    }
+
+  test('long Chinese notification and 12-hour clock', async () => {
+    const req: RenderRequest = baseRequest('lockscreen', { width: 960, height: 540 })
+    req.photo = await loadPhoto('person-landscape')
+    req.options = { ...req.options, hour12: true }
+    req.notification = {
+      id: 'n',
+      title: '門口有訪客',
+      message: '「宅配」已送達一樓管理室，請於今天晚上九點前領取；逾時將退回寄件人。',
+      icon: '門',
+      priority: 'high',
+      devices: [],
+      expiresAt: 0,
+      image: null,
+    }
+    await expectMatchesBaseline('lockscreen-notification-960x540', (await renderFrame(req)).jpeg)
+  })
+})
+
+describe('renderFrame output', () => {
+  test('JPEG is device-sized, rotated, and carries no EXIF', async () => {
+    const req = baseRequest('classic', { width: 800, height: 600 })
+    req.photo = await loadPhoto('person-landscape')
+    req.rotation = 90
+    const res = await renderFrame(req)
+    const meta = await sharp(res.jpeg).metadata()
+    expect([meta.width, meta.height]).toEqual([800, 600])
+    expect(meta.exif).toBeUndefined()
+    expect(meta.space).toBe('srgb')
+  })
+
+  test('dither forces 4:4:4 chroma; default is 4:2:0', async () => {
+    const req = baseRequest('night', { width: 320, height: 240 })
+    const plain = await sharp((await renderFrame(req)).jpeg).metadata()
+    req.calibration = { ...req.calibration, dither: '6bit' }
+    const dithered = await sharp((await renderFrame(req)).jpeg).metadata()
+    expect(plain.chromaSubsampling).toBe('4:2:0')
+    expect(dithered.chromaSubsampling).toBe('4:4:4')
+  })
+
+  test('computes and returns a layout when the request has none', async () => {
+    const req = baseRequest('lockscreen', { width: 960, height: 540 })
+    req.photo = await loadPhoto('person-landscape')
+    const res = await renderFrame(req)
+    expect(res.layout).not.toBeNull()
+    expect(res.layout!.occlusionAllowed).toBe(true)
+    expect(res.occlusionRejectReason).toBeNull()
+  })
+
+  test('without a matte the clock goes on top and says why', async () => {
+    const req = baseRequest('lockscreen', { width: 960, height: 540 })
+    req.photo = await loadPhoto('person-landscape', { matte: false })
+    const res = await renderFrame(req)
+    expect(res.occlusionRejectReason).toBe('沒有去背遮罩')
+  })
+
+  test('two portraits pair side by side on a landscape classic frame', async () => {
+    const req = baseRequest('classic', { width: 960, height: 540 })
+    req.photo = await loadPhoto('person-portrait')
+    req.pairedPhoto = await loadPhoto('scenery-portrait')
+    const res = await renderFrame(req)
+    expect(res.layout?.pairedAssetId).toBe('scenery-portrait')
+  })
+
+  test('a portrait photo on a landscape lockscreen falls back to blurred backdrop', async () => {
+    const req = baseRequest('lockscreen', { width: 960, height: 540 })
+    req.photo = await loadPhoto('person-portrait')
+    const res = await renderFrame(req)
+    expect(res.layout?.crop).toBeNull()
+  })
+})
+
+describe('contrast', () => {
+  test('white text over a bright photo gets the strongest emphasis', async () => {
+    const { inspectFrame } = await import('./index')
+    const req = baseRequest('lockscreen', { width: 960, height: 540 })
+    req.photo = await loadPhoto('bright-landscape')
+    const r = await inspectFrame(req)
+    expect(r.emphasis.behind).toBe('strong')
+    expect(r.emphasis.front).toBe('strong')
+  })
+
+  test('dark text on the gallery mat needs no help', async () => {
+    const { inspectFrame } = await import('./index')
+    const req = baseRequest('gallery', { width: 960, height: 540 })
+    req.photo = await loadPhoto('person-landscape')
+    expect((await inspectFrame(req)).emphasis.front).toBe('none')
+  })
+})

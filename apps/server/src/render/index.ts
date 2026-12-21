@@ -1,0 +1,256 @@
+import { container, image } from 'takumi-js/helpers'
+import type { Layout, PixelSize, RenderRequest, RenderResult } from '@cookieframe/shared'
+import { identifyOverlay, themes, type Rect, type RgbaImage, type Theme, type ThemeProps } from '@cookieframe/themes'
+import { encodeJpeg, calibrate } from './encode'
+import { designSize } from './geometry'
+import { chooseCrop, computeLayout, pairTarget } from './layout'
+import { alphaOf, checkOcclusion, type OcclusionStats } from './occlusion'
+import { buildPhotoCanvas, type PhotoCanvas } from './photo'
+import { themeProps } from './props'
+import { renderRgba, toLayer, type Layer } from './takumi'
+import { measureEmphasis } from './tone'
+
+export { computeLayout, type LayoutInput } from './layout'
+export { designSize } from './geometry'
+export { checkOcclusion, type OcclusionStats, type OcclusionVerdict } from './occlusion'
+export * as RENDER_CONSTANTS from './constants'
+
+interface PreparedCanvas extends PhotoCanvas {
+  /** Where `image` sits on the design canvas. */
+  box: Rect
+  /** Matte placed on the full design canvas, for the per-minute occlusion check. */
+  designMatte: Uint8Array | null
+}
+
+const CANVAS_CACHE_SIZE = 6
+/** Text-layer alpha above which the cut-out is drawn over it. */
+const INK_MASK_MIN = 2
+const canvasCache = new Map<string, Promise<PreparedCanvas>>()
+
+/** Photo work (decode, crop, resize, matte, cut-out) only changes with photo × layout × device. */
+function preparedCanvas(req: RenderRequest, theme: Theme, layout: Layout, rect: Rect, design: PixelSize) {
+  const paired =
+    layout.pairedAssetId && req.pairedPhoto?.meta.assetId === layout.pairedAssetId ? req.pairedPhoto : null
+  const wantMatte = theme.needsMatte && !paired && req.photo!.matte !== null
+  const key = JSON.stringify([
+    req.photo!.meta.assetId,
+    paired?.meta.assetId ?? null,
+    design,
+    rect,
+    theme.photoFit,
+    layout.crop,
+    req.calibration.sharpen,
+    wantMatte,
+  ])
+  let hit = canvasCache.get(key)
+  if (hit) {
+    canvasCache.delete(key)
+    canvasCache.set(key, hit)
+    return hit
+  }
+  hit = (async () => {
+    const canvas = await buildPhotoCanvas({
+      photo: req.photo!,
+      paired,
+      pairedCrop: paired ? await chooseCrop(paired, pairTarget(rect)) : null,
+      rect,
+      fit: paired ? 'cover' : theme.photoFit,
+      crop: layout.crop,
+      sharpen: req.calibration.sharpen,
+      wantMatte,
+    })
+    const box: Rect = {
+      x: rect.x + Math.round((rect.w - canvas.image.width) / 2),
+      y: rect.y + Math.round((rect.h - canvas.image.height) / 2),
+      w: canvas.image.width,
+      h: canvas.image.height,
+    }
+    let designMatte: Uint8Array | null = null
+    if (canvas.matte) {
+      designMatte = new Uint8Array(design.width * design.height)
+      for (let y = 0; y < box.h; y++) {
+        const dy = box.y + y
+        if (dy < 0 || dy >= design.height) continue
+        for (let x = 0; x < box.w; x++) {
+          const dx = box.x + x
+          if (dx >= 0 && dx < design.width) designMatte[dy * design.width + dx] = canvas.matte[y * box.w + x]!
+        }
+      }
+    }
+    return { ...canvas, box, designMatte }
+  })()
+  hit.catch(() => canvasCache.delete(key))
+  canvasCache.set(key, hit)
+  while (canvasCache.size > CANVAS_CACHE_SIZE) canvasCache.delete(canvasCache.keys().next().value!)
+  return hit
+}
+
+function fill(node: Layer['node'], size: PixelSize) {
+  return container({
+    style: { position: 'absolute', left: 0, top: 0, width: size.width, height: size.height, display: 'flex' },
+    children: [node],
+  })
+}
+
+/**
+ * The cut-out limited to where behind-text drew anything, shadow included. Elsewhere the photo
+ * already shows the subject; stacking the cut-out there would apply its edge pixels twice and
+ * leave a dark rim around hair. The mask is binary so glyph anti-aliasing cannot ghost through.
+ */
+function maskedSubject(subject: RgbaImage, box: Rect, ink: Uint8Array, design: PixelSize): RgbaImage {
+  const data = new Uint8Array(subject.data)
+  for (let y = 0; y < box.h; y++) {
+    const dy = box.y + y
+    for (let x = 0; x < box.w; x++) {
+      const i = (y * box.w + x) * 4 + 3
+      const dx = box.x + x
+      const inside = dy >= 0 && dy < design.height && dx >= 0 && dx < design.width
+      if (!inside || ink[(dy * design.width + dx) * 4 + 3]! <= INK_MASK_MIN) data[i] = 0
+    }
+  }
+  return { width: subject.width, height: subject.height, data }
+}
+
+interface OcclusionOutcome {
+  reason: string | null
+  stats: OcclusionStats | null
+}
+
+function occlusion(
+  theme: Theme,
+  layout: Layout | null,
+  canvas: PreparedCanvas | null,
+  ink: Uint8Array | null,
+  design: PixelSize,
+): OcclusionOutcome {
+  const no = (reason: string): OcclusionOutcome => ({ reason, stats: null })
+  if (!ink) return no('此主題沒有可遮擋的文字')
+  if (!theme.needsMatte) return no('此主題不使用景深遮擋')
+  if (!canvas?.designMatte || !canvas.subject) return no('沒有去背遮罩')
+  if (!layout?.occlusionAllowed) return no('此版面的時鐘位置不適合遮擋')
+  const v = checkOcclusion(alphaOf(ink), canvas.designMatte, design.width, design.height)
+  return { reason: v.ok ? null : v.reason, stats: v.stats }
+}
+
+interface FramePlan {
+  theme: Theme
+  design: PixelSize
+  layout: Layout | null
+  canvas: PreparedCanvas | null
+  /** Background layer rendered to RGBA. */
+  base: Uint8Array
+  /** Final theme props: emphasis measured, text order decided. */
+  props: ThemeProps
+  occlusion: OcclusionOutcome
+}
+
+/** Everything up to the final composite: layout, photo canvas, probes, occlusion verdict. */
+async function planFrame(req: RenderRequest): Promise<FramePlan> {
+  const theme = themes[req.theme]
+  const design = designSize(req.size, req.rotation)
+  const rect = theme.photoRect(design, req.options)
+
+  let layout = req.layout
+  if (!layout && req.photo && rect) {
+    layout = await computeLayout({
+      size: req.size,
+      rotation: req.rotation,
+      theme: req.theme,
+      options: req.options,
+      photo: req.photo,
+      pairedPhoto: req.pairedPhoto,
+      timeZone: req.timeZone,
+    })
+  }
+  const canvas = req.photo && rect && layout ? await preparedCanvas(req, theme, layout, rect, design) : null
+
+  const probe = themeProps(req, design, {
+    photo: canvas?.image ?? null,
+    photoRect: canvas?.box ?? rect,
+    meta: req.photo?.meta ?? null,
+    clockAnchor: layout?.clockAnchor ?? 'top-center',
+  })
+  const [baseLayer, behindLayer, frontLayer] = await Promise.all([
+    toLayer(theme.background(probe)),
+    toLayer(theme.behind(probe)),
+    toLayer(theme.front(probe)),
+  ])
+  const base = baseLayer ? await renderRgba(baseLayer, design) : new Uint8Array(design.width * design.height * 4)
+  const [behindInk, frontInk] = await Promise.all([
+    behindLayer ? renderRgba(behindLayer, design) : null,
+    frontLayer ? renderRgba(frontLayer, design) : null,
+  ])
+  const verdict = occlusion(theme, layout, canvas, behindInk, design)
+  const props: ThemeProps = {
+    ...probe,
+    textOnTop: verdict.reason !== null,
+    emphasis: { behind: measureEmphasis(base, behindInk), front: measureEmphasis(base, frontInk) },
+  }
+  return { theme, design, layout, canvas, base, props, occlusion: verdict }
+}
+
+export interface FrameInspection {
+  layout: Layout | null
+  /** Whether the subject covers the behind-subject text this minute. */
+  occluded: boolean
+  occlusionRejectReason: string | null
+  /** §8.2 measurements; null when the check did not run (no matte, theme without behind text…). */
+  occlusionStats: OcclusionStats | null
+  emphasis: ThemeProps['emphasis']
+}
+
+/** The depth-inspector view of a frame without compositing or encoding it. */
+export async function inspectFrame(req: RenderRequest): Promise<FrameInspection> {
+  const plan = await planFrame(req)
+  return {
+    layout: plan.layout,
+    occluded: plan.occlusion.reason === null,
+    occlusionRejectReason: plan.occlusion.reason,
+    occlusionStats: plan.occlusion.stats,
+    emphasis: plan.props.emphasis,
+  }
+}
+
+/**
+ * One frame: photo → behind-subject text → subject cut-out → front text, then calibration,
+ * dither, rotation and JPEG. Pure with respect to the request apart from an in-memory photo cache.
+ */
+export async function renderFrame(req: RenderRequest): Promise<RenderResult> {
+  const { theme, design, layout, canvas, base, props, occlusion: verdict } = await planFrame(req)
+  const occluded = verdict.reason === null
+  const [behind, front, identify] = await Promise.all([
+    toLayer(theme.behind(props)),
+    toLayer(theme.front(props)),
+    req.identify ? toLayer(identifyOverlay(design, req.identify.name)) : null,
+  ])
+
+  const children = [fill(image({ src: { width: design.width, height: design.height, data: base } }), design)]
+  if (behind) children.push(fill(behind.node, design))
+  if (occluded && behind && canvas?.subject) {
+    const ink = await renderRgba(behind, design)
+    children.push(
+      fill(
+        image({
+          src: maskedSubject(canvas.subject, canvas.box, ink, design),
+          style: { position: 'absolute', left: canvas.box.x, top: canvas.box.y, width: canvas.box.w, height: canvas.box.h },
+        }),
+        design,
+      ),
+    )
+  }
+  if (front) children.push(fill(front.node, design))
+  if (identify) children.push(fill(identify.node, design))
+
+  const stack: Layer = {
+    node: container({ style: { display: 'flex', position: 'relative', width: design.width, height: design.height }, children }),
+    css: [behind, front, identify].flatMap((l) => l?.css ?? []),
+  }
+  const rgba = await renderRgba(stack, design)
+  calibrate(rgba, design, req.calibration)
+  const jpeg = await encodeJpeg(rgba, design, {
+    rotation: req.rotation,
+    quality: req.calibration.jpegQuality,
+    preserveDetail: req.calibration.dither !== 'off' || req.identify !== null,
+  })
+  return { jpeg, layout, occlusionRejectReason: verdict.reason }
+}

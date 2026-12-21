@@ -1,0 +1,49 @@
+import type { DeviceSettings, NormRect, PixelSize } from '@cookieframe/shared'
+import type { Rect } from '@cookieframe/themes'
+import { MAX_UPSCALE } from './constants'
+
+/** Canvas the theme draws on: the device size, swapped when the panel is mounted sideways. */
+export function designSize(size: PixelSize, rotation: DeviceSettings['rotation']): PixelSize {
+  return rotation === 90 || rotation === 270 ? { width: size.height, height: size.width } : size
+}
+
+/** Where the source photo lands inside the photo rect (rect-local px), and which part of it. */
+export interface Placement {
+  /** Source region, normalised. */
+  src: NormRect
+  /** Destination inside the rect, px. */
+  dst: Rect
+}
+
+export function placementFor(
+  crop: NormRect | null,
+  source: PixelSize,
+  rect: Pick<Rect, 'w' | 'h'>,
+): Placement {
+  if (crop) return { src: crop, dst: { x: 0, y: 0, w: rect.w, h: rect.h } }
+  const s = Math.min(rect.w / source.width, rect.h / source.height, MAX_UPSCALE)
+  const w = Math.round(source.width * s)
+  const h = Math.round(source.height * s)
+  return {
+    src: { x: 0, y: 0, w: 1, h: 1 },
+    dst: { x: Math.round((rect.w - w) / 2), y: Math.round((rect.h - h) / 2), w, h },
+  }
+}
+
+/** Maps a normalised source box to canvas px through a placement at `rect`. */
+export function sourceToCanvas(box: NormRect, p: Placement, rect: Rect): Rect {
+  const sx = p.dst.w / p.src.w
+  const sy = p.dst.h / p.src.h
+  return {
+    x: rect.x + p.dst.x + (box.x - p.src.x) * sx,
+    y: rect.y + p.dst.y + (box.y - p.src.y) * sy,
+    w: box.w * sx,
+    h: box.h * sy,
+  }
+}
+
+export function intersectArea(a: NormRect, b: NormRect): number {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)
+  return w > 0 && h > 0 ? w * h : 0
+}

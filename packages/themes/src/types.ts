@@ -1,0 +1,71 @@
+import type {
+  CalendarEvent,
+  ClockAnchor,
+  PhotoMeta,
+  PixelSize,
+  ThemeId,
+  ThemeOptions,
+  WeatherInfo,
+} from '@cookieframe/shared'
+import type { ActiveNotification } from '@cookieframe/shared'
+import type { ReactElement } from 'react'
+
+/** Raw, straight-alpha RGBA pixels; Takumi draws these as an `<img>` source without decoding. */
+export interface RgbaImage {
+  width: number
+  height: number
+  data: Uint8Array
+}
+
+/** Pixel rectangle on the design canvas. */
+export interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/**
+ * How hard text must fight the pixels under it. The pipeline measures this from a probe render,
+ * so themes only map it to shadow and scrim strength.
+ */
+export type Emphasis = 'none' | 'soft' | 'strong'
+
+export interface ThemeProps {
+  /** Design canvas size (already swapped for 90/270 rotation). */
+  size: PixelSize
+  now: Date
+  timeZone: string
+  options: ThemeOptions
+  /** Photo pixels already cropped and scaled to `photoRect`; null when there is no photo. */
+  photo: RgbaImage | null
+  meta: PhotoMeta | null
+  photoRect: Rect | null
+  clockAnchor: ClockAnchor
+  /** True when the behind-subject layer is drawn above the subject this minute. */
+  textOnTop: boolean
+  emphasis: { behind: Emphasis; front: Emphasis }
+  weather: WeatherInfo | null
+  events: CalendarEvent[]
+  notification: ActiveNotification | null
+}
+
+export type ThemeNode = ReactElement | null
+
+export interface Theme {
+  id: ThemeId
+  /** Whether the theme puts text behind the subject; without a matte that text goes on top. */
+  needsMatte: boolean
+  /** Whether the theme honours `Layout.clockAnchor`; others place the clock themselves. */
+  usesClockAnchor: boolean
+  /** cover: crop to fill photoRect; contain: show the whole photo inside it. */
+  photoFit: 'cover' | 'contain'
+  /** Where the photo goes on the canvas; null for no photo. Crops are chosen for this aspect. */
+  photoRect(size: PixelSize, options: ThemeOptions): Rect | null
+  /** Opaque bottom layer: photo plus any frame, bars, or panels. */
+  background(p: ThemeProps): ThemeNode
+  /** Text the subject may cover (clock, masthead). Transparent elsewhere. */
+  behind(p: ThemeProps): ThemeNode
+  /** Text always above the subject (date, info, notification). Transparent elsewhere. */
+  front(p: ThemeProps): ThemeNode
+}
