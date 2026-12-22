@@ -55,10 +55,11 @@ function Editor({ device }: { device: DeviceDto }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const [tab, setTab] = useState('theme')
-  const [slot, setSlot] = useState<Slot>('theme')
+  const [chosen, setSlot] = useState<Slot>('theme')
   const [shuffle, setShuffle] = useState(0)
   const form = useForm<Draft>({ resolver: zodResolver(Draft), defaultValues: toDraft(device.settings) })
   const draft = form.watch()
+  const slot = draft.nightEnabled ? chosen : 'theme'
 
   const preview = usePreview(device.id, lookOf(draft, device, draft[slot]), shuffle)
 
@@ -135,7 +136,7 @@ function Editor({ device }: { device: DeviceDto }) {
               <ThemeTab slot={slot} onSlot={setSlot} ratio={size.width / size.height} preview={preview} />
             </TabsContent>
             <TabsContent value="clock">
-              <ClockTab themes={[draft.theme, draft.nightTheme]} />
+              <ClockTab themes={draft.nightEnabled ? [draft.theme, draft.nightTheme] : [draft.theme]} />
             </TabsContent>
             <TabsContent value="screen">
               <ScreenTab device={device} onRemove={() => remove.mutate()} />

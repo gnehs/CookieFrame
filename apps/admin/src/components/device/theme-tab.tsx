@@ -5,6 +5,7 @@ import type { ThemeId } from '@cookieframe/shared'
 import type { Draft } from '@/components/device/draft'
 import { thumbnailSlot, type Preview } from '@/components/device/preview'
 import { SwitchField } from '@/components/device/fields'
+import { SwitchRow } from '@/components/switch-row'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -17,9 +18,15 @@ import { useSlot, useSlotCanvas } from '@/render/engine'
 export type Slot = 'theme' | 'nightTheme'
 
 export function ThemeTab({ slot, onSlot, ratio, preview }: { slot: Slot; onSlot: (s: Slot) => void; ratio: number; preview: Preview }) {
-  const { control, register, watch, formState } = useFormContext<Draft>()
+  const { control, register, resetField, watch, formState } = useFormContext<Draft>()
   const { field } = useController({ control, name: slot })
+  const { field: night } = useController({ control, name: 'nightEnabled' })
   const [start, end] = watch(['nightStart', 'nightEnd'])
+  const toggleNight = (on: boolean) => {
+    night.onChange(on)
+    // A time left empty would block saving from a field that is no longer shown.
+    if (!on) for (const time of ['nightStart', 'nightEnd'] as const) resetField(time)
+  }
   return (
     <div className="flex flex-col gap-6">
       <Tabs value={slot} onValueChange={(v) => onSlot(v as Slot)}>
@@ -28,7 +35,7 @@ export function ThemeTab({ slot, onSlot, ratio, preview }: { slot: Slot; onSlot:
             <SunIcon />
             白天
           </TabsTrigger>
-          <TabsTrigger value="nightTheme">
+          <TabsTrigger value="nightTheme" disabled={!night.value}>
             <MoonIcon />
             夜間
           </TabsTrigger>
@@ -63,20 +70,24 @@ export function ThemeTab({ slot, onSlot, ratio, preview }: { slot: Slot; onSlot:
         </div>
       )}
 
-      <div className="flex flex-col gap-3 border-t pt-6">
-        <h3 className="text-sm font-semibold">夜間時段</h3>
-        <DayBar start={start} end={end} />
-        <div className="grid grid-cols-2 gap-3">
-          <Field>
-            <FieldLabel htmlFor="ns">開始</FieldLabel>
-            <Input id="ns" type="time" required {...register('nightStart')} />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="ne">結束</FieldLabel>
-            <Input id="ne" type="time" required {...register('nightEnd')} />
-          </Field>
-        </div>
-        {(formState.errors.nightStart || formState.errors.nightEnd) && <FieldError>請填入開始和結束時間</FieldError>}
+      <div className="flex flex-col gap-3 border-t pt-3">
+        <SwitchRow label="夜間時段" description={night.value ? '這段時間改用夜間主題，只顯示高優先度通知。' : '整天都用白天主題，通知不分時段。'} checked={night.value} onChange={toggleNight} />
+        {night.value && (
+          <>
+            <DayBar start={start} end={end} />
+            <div className="grid grid-cols-2 gap-3">
+              <Field>
+                <FieldLabel htmlFor="ns">開始</FieldLabel>
+                <Input id="ns" type="time" required {...register('nightStart')} />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="ne">結束</FieldLabel>
+                <Input id="ne" type="time" required {...register('nightEnd')} />
+              </Field>
+            </div>
+            {(formState.errors.nightStart || formState.errors.nightEnd) && <FieldError>請填入開始和結束時間</FieldError>}
+          </>
+        )}
       </div>
     </div>
   )

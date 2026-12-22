@@ -94,7 +94,7 @@ function DeviceList({ devices }: { devices: DeviceDto[] }) {
             </div>
             <div className="hidden min-w-0 flex-col gap-1 text-sm text-muted-foreground sm:flex">
               <span className="truncate">
-                白天：{THEME_NAMES[d.settings.theme]}，夜間：{THEME_NAMES[d.settings.nightTheme]}
+                {d.settings.nightEnabled ? `白天：${THEME_NAMES[d.settings.theme]}，夜間：${THEME_NAMES[d.settings.nightTheme]}` : `主題：${THEME_NAMES[d.settings.theme]}`}
               </span>
               <span className="tabular-nums">{d.renderSize ? `${d.renderSize.width} × ${d.renderSize.height}` : '尚未回報解析度'}</span>
             </div>

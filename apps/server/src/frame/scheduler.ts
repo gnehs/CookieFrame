@@ -331,9 +331,12 @@ export class FrameScheduler {
 
   // ── rendering ──────────────────────────────────────────────────────────────────────
 
+  private nightAt({ settings: s }: Device, at: number): boolean {
+    return s.nightEnabled && isNight(new Date(at), s.nightStart, s.nightEnd, this.d.timeZone)
+  }
+
   themeFor(device: Device, at: number): ThemeId {
-    const s = device.settings
-    return isNight(new Date(at), s.nightStart, s.nightEnd, this.d.timeZone) ? s.nightTheme : s.theme
+    return this.nightAt(device, at) ? device.settings.nightTheme : device.settings.theme
   }
 
   private async renderFrame(rt: Runtime, at: number): Promise<Frame | null> {
@@ -341,7 +344,7 @@ export class FrameScheduler {
     if (!device) return null
     const size = renderSize(device) ?? DEFAULT_SIZE
     const theme = this.themeFor(device, at)
-    const night = isNight(new Date(at), device.settings.nightStart, device.settings.nightEnd, this.d.timeZone)
+    const night = this.nightAt(device, at)
     const slot = device.approved ? rt.current : null
     const assetId = slot?.candidate.asset.id ?? null
     const [weather, events] = await Promise.all([this.d.weather.forRender().catch(() => null), this.d.calendar.forRender().catch(() => [])])

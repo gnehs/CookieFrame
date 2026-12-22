@@ -244,6 +244,16 @@ describe('scheduler (§7.1)', () => {
     expect(renders.at(-1)!.req.theme).toBe('night')
   })
 
+  test('without a night, the day theme stays on and normal notifications show', async () => {
+    const { clock, renders, scheduler, notifications } = setup({ nightEnabled: false, nightStart: '21:00', theme: 'lockscreen', nightTheme: 'night' })
+    scheduler.touch(ID)
+    await clock.advance(0)
+    notifications.add({ title: 'Laundry', durationSec: 30, priority: 'normal', devices: [] }, null)
+    await clock.advance(0)
+    expect(renders.at(-1)!.req.theme).toBe('lockscreen')
+    expect(renders.at(-1)!.req.notification?.title).toBe('Laundry')
+  })
+
   test('stops rendering two minutes after the device was last seen, resumes on the next request', async () => {
     const { clock, renders, scheduler } = setup({}, 3600)
     scheduler.touch(ID)

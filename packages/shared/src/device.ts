@@ -44,6 +44,8 @@ export const DeviceSettings = z.object({
   overrideHeight: z.number().int().positive().nullable().default(null),
   rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).default(0),
   theme: ThemeId.default('lockscreen'),
+  /** Off: the day theme shows around the clock and no notification is held back. */
+  nightEnabled: z.boolean().default(true),
   nightTheme: ThemeId.default('night'),
   nightStart: ClockTime.default('23:00'),
   nightEnd: ClockTime.default('07:00'),

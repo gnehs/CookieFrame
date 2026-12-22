@@ -9,6 +9,7 @@ const pixels = z.string().regex(/^([1-9]\d{0,4})?$/, '請輸入整數，或留�
 export const Draft = z.object({
   name: z.string().max(60, '最多 60 字'),
   theme: ThemeId,
+  nightEnabled: z.boolean(),
   nightTheme: ThemeId,
   nightStart: DeviceSettings.shape.nightStart.unwrap(),
   nightEnd: DeviceSettings.shape.nightEnd.unwrap(),
@@ -26,6 +27,7 @@ export function toDraft(s: DeviceSettings): Draft {
   return {
     name: s.name,
     theme: s.theme,
+    nightEnabled: s.nightEnabled,
     nightTheme: s.nightTheme,
     nightStart: s.nightStart,
     nightEnd: s.nightEnd,
