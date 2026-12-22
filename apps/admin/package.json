@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@cookieframe/shared": "workspace:*",
+    "@fontsource-variable/figtree": "^5.3.1",
     "@hookform/resolvers": "^5.2.0",
     "@tanstack/react-query": "5.108.9",
     "@tanstack/react-router": "1.171.0",
@@ -17,7 +18,6 @@
     "cn": "^0.5.2",
     "hono": "5.0.4",
     "lucide-react": "latest",
-    "next-themes": "^0.4.6",
     "radix-ui": "latest",
     "react": "19.3.1",
     "react-dom": "19.3.1",

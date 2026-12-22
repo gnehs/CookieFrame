@@ -2,7 +2,15 @@
 <html lang="zh-Hant">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // Same rules as src/lib/scheme.ts; runs before the first paint so a dark page never flashes white.
+      try {
+        var t = localStorage.getItem('theme')
+        if (t === 'dark' || (t !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark')
+      } catch (e) {}
+    </script>
     <link rel="icon" type="image/png" sizes="48x48" href="/admin/favicon.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/admin/icon-192.png" />
     <link rel="apple-touch-icon" href="/admin/apple-touch-icon.png" />

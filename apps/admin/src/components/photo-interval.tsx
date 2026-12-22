@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { errText } from '@/components/page'
-import { Card, CardContent } from '@/components/ui/card'
 import { Field, FieldContent, FieldDescription, FieldLabel } from '@/components/ui/field'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { legacy } from '@/lib/api'
@@ -16,7 +15,7 @@ function label(seconds: number): string {
 }
 
 /** ImmichFrame's `Interval`, shared by every frame. */
-export function PhotoIntervalCard() {
+export function PhotoInterval() {
   const qc = useQueryClient()
   const settings = useQuery({ queryKey: ['immich-settings'], queryFn: legacy.getSettings })
   const save = useMutation({
@@ -35,29 +34,25 @@ export function PhotoIntervalCard() {
   // An imported settings file may hold any number of seconds.
   const options = current === null || PRESETS.includes(current) ? PRESETS : [...PRESETS, current].sort((a, b) => a - b)
   return (
-    <Card className="mb-6">
-      <CardContent>
-        <Field orientation="horizontal">
-          <FieldContent>
-            <FieldLabel htmlFor="photo-interval">多久換一張照片</FieldLabel>
-            <FieldDescription>{settings.isError ? errText(settings.error) : '所有相框共用，更改後立即重新計時。'}</FieldDescription>
-          </FieldContent>
-          <Select value={current === null ? '' : String(current)} onValueChange={(v) => save.mutate(Number(v))} disabled={current === null || save.isPending}>
-            <SelectTrigger id="photo-interval" className="w-32 shrink-0">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {options.map((s) => (
-                  <SelectItem key={s} value={String(s)}>
-                    {label(s)}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
-        </Field>
-      </CardContent>
-    </Card>
+    <Field orientation="horizontal">
+      <FieldContent>
+        <FieldLabel htmlFor="photo-interval">多久換一張照片</FieldLabel>
+        <FieldDescription>{settings.isError ? errText(settings.error) : '更改後立即套用，並重新計時。'}</FieldDescription>
+      </FieldContent>
+      <Select value={current === null ? '' : String(current)} onValueChange={(v) => save.mutate(Number(v))} disabled={current === null || save.isPending}>
+        <SelectTrigger id="photo-interval" className="w-32 shrink-0">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectGroup>
+            {options.map((s) => (
+              <SelectItem key={s} value={String(s)}>
+                {label(s)}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+    </Field>
   )
 }

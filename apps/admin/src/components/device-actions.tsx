@@ -1,9 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, PauseIcon, PlayIcon, ScanLineIcon } from 'lucide-react'
+import { CheckIcon, PauseIcon, PlayIcon, ScanLineIcon, SkipBackIcon, SkipForwardIcon, type LucideIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { client, ok } from '@/lib/api'
 import { errText } from '@/components/page'
 import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 
 type Command = 'next' | 'previous' | 'pause' | 'identify'
 
@@ -20,41 +21,38 @@ export function ApproveButton({ id }: { id: string }) {
   })
   return (
     <Button size="sm" disabled={approve.isPending} onClick={() => approve.mutate()}>
-      <CheckIcon data-icon="inline-start" />
+      {approve.isPending ? <Spinner data-icon="inline-start" /> : <CheckIcon data-icon="inline-start" />}
       允許播放
     </Button>
   )
 }
 
-export function DeviceActions({ id, paused, online }: { id: string; paused: boolean; online: boolean }) {
+/** Remote control for a frame that is connected. */
+export function DeviceActions({ id, name, paused, online }: { id: string; name: string; paused: boolean; online: boolean }) {
   const qc = useQueryClient()
   const run = useMutation({
     mutationFn: (command: Command) => ok(client.api.Admin.Devices[':id'].Command.$post({ param: { id }, json: { command } })),
     onSuccess: (_d, command) => {
-      if (command === 'identify') toast.success('已在相框上顯示識別畫面')
-      setTimeout(() => qc.invalidateQueries({ queryKey: ['devices'] }), 600)
-      setTimeout(() => qc.invalidateQueries({ queryKey: ['overview'] }), 600)
+      if (command === 'identify') toast.success(`「${name}」正在顯示識別畫面`)
+      // The frame needs a moment to draw its new picture.
+      setTimeout(() => {
+        qc.invalidateQueries({ queryKey: ['devices'] })
+        qc.invalidateQueries({ queryKey: ['overview'] })
+      }, 600)
     },
     onError: (e) => toast.error(errText(e)),
   })
+  const button = (command: Command, label: string, Icon: LucideIcon) => (
+    <Button variant="ghost" size="icon" title={label} aria-label={`${name}：${label}`} disabled={!online} onClick={() => run.mutate(command)}>
+      <Icon />
+    </Button>
+  )
   return (
-    <div className="flex flex-wrap gap-2">
-      <Button variant="outline" size="sm" disabled={!online} onClick={() => run.mutate('previous')}>
-        <ChevronLeftIcon data-icon="inline-start" />
-        上一張
-      </Button>
-      <Button variant="outline" size="sm" disabled={!online} onClick={() => run.mutate('next')}>
-        下一張
-        <ChevronRightIcon data-icon="inline-end" />
-      </Button>
-      <Button variant="outline" size="sm" disabled={!online} onClick={() => run.mutate('pause')}>
-        {paused ? <PlayIcon data-icon="inline-start" /> : <PauseIcon data-icon="inline-start" />}
-        {paused ? '繼續' : '暫停'}
-      </Button>
-      <Button variant="outline" size="sm" disabled={!online} onClick={() => run.mutate('identify')}>
-        <ScanLineIcon data-icon="inline-start" />
-        識別
-      </Button>
+    <div className="flex gap-0.5">
+      {button('previous', '上一張', SkipBackIcon)}
+      {button('pause', paused ? '繼續播放' : '暫停', paused ? PlayIcon : PauseIcon)}
+      {button('next', '下一張', SkipForwardIcon)}
+      {button('identify', '在相框上顯示名稱', ScanLineIcon)}
     </div>
   )
 }
