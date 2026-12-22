@@ -39,7 +39,7 @@ function layoutKey(look: Look): string {
 
 /** Whether a layout made for one still fits the other's photo and clock. */
 const sameShape = (a: Look, b: Look) =>
-  a.theme === b.theme && a.options.clockStyle === b.options.clockStyle && a.rotation === b.rotation && a.size.width === b.size.width && a.size.height === b.size.height
+  a.theme === b.theme && a.options.clockStyle === b.options.clockStyle && a.options.popOut === b.options.popOut && a.rotation === b.rotation && a.size.width === b.size.width && a.size.height === b.size.height
 
 function layoutFor(s: Scene, look: Look): Promise<Layout> | null {
   if (!s.photo) return null
@@ -54,7 +54,7 @@ function layoutFor(s: Scene, look: Look): Promise<Layout> | null {
 }
 
 async function draw(s: Scene, look: Look, layout: Promise<Layout> | null): Promise<Omit<Extract<FromWorker, { type: 'drawn' }>, 'type' | 'slot' | 'sceneId'>> {
-  const { image, occlusionRejectReason } = await composeFrame({
+  const { image, layout: used, occlusionRejectReason } = await composeFrame({
     ...s,
     ...look,
     layout: await layout,
@@ -71,7 +71,7 @@ async function draw(s: Scene, look: Look, layout: Promise<Layout> | null): Promi
     ctx.drawImage(bitmap, -image.width / 2, -image.height / 2)
     bitmap = canvas.transferToImageBitmap()
   }
-  return { bitmap, hasMatte: !!s.photo?.matte, reason: occlusionRejectReason }
+  return { bitmap, hasMatte: !!s.photo?.matte, reason: occlusionRejectReason, poppedOut: !!used?.popOut }
 }
 
 async function run() {

@@ -25,6 +25,8 @@ export interface Drawn {
   hasMatte: boolean
   /** Why the clock is on top of the subject; null when the subject covers it. */
   reason: string | null
+  /** Whether the head rises out of the picture. */
+  poppedOut: boolean
 }
 
 export type FromWorker = { type: 'ready' } | { type: 'failed'; message: string } | ({ type: 'drawn' } & Drawn) | { type: 'error'; slot: string; sceneId: number; message: string }

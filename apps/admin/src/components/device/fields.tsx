@@ -22,7 +22,7 @@ export function SliderField({ name, label, min, max, step, format }: { name: Sli
   )
 }
 
-export function SwitchField({ name, label, description }: { name: 'lowPower' | 'themeOptions.hour12' | `themeOptions.show.${keyof Draft['themeOptions']['show']}`; label: string; description?: string }) {
+export function SwitchField({ name, label, description }: { name: 'lowPower' | 'themeOptions.hour12' | 'themeOptions.popOut' | `themeOptions.show.${keyof Draft['themeOptions']['show']}`; label: string; description?: string }) {
   const { control } = useFormContext<Draft>()
   const { field } = useController({ control, name })
   return <SwitchRow label={label} description={description} checked={field.value} onChange={field.onChange} />

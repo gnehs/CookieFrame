@@ -12,6 +12,9 @@ function band(size: PixelSize): Rect {
   return { x: 0, y: Math.round((size.height - h) / 2), w: size.width, h }
 }
 
+/** How far a head rises into the top bar, as shares of the bar. The time and date take the rest. */
+const POP_OUT = { min: 0.2, max: 0.52 }
+
 /** Letterbox bars, a subtitle line for place and date, the time quietly in the top bar. */
 export const cinema: Theme = {
   id: 'cinema',
@@ -20,9 +23,11 @@ export const cinema: Theme = {
   pairsPortraits: false,
   photoFit: 'cover',
   photoRect: band,
+  popOut: (options) => (options.popOut ? POP_OUT : null),
   background: (p) => (
     <Layer size={p.size} style={{ backgroundColor: '#000000' }}>
       {p.photo && p.photoRect ? <PhotoImg photo={p.photo} rect={p.photoRect} /> : null}
+      {p.popOut ? <PhotoImg photo={p.popOut.photo} rect={p.popOut.rect} /> : null}
     </Layer>
   ),
   behind: () => null,
@@ -46,7 +51,7 @@ export const cinema: Theme = {
             left: m,
             top: 0,
             width: p.size.width - 2 * m,
-            height: bar,
+            height: p.popOut ? Math.round(bar * (1 - POP_OUT.max)) : bar,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',

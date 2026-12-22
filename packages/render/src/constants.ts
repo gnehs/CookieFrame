@@ -106,6 +106,9 @@ export const SUBJECT = {
   minBodyKept: 0.55,
 } as const
 
+/** A subject wider than this share of the picture's top edge looks like more photo, not like someone stepping out. */
+export const POP_OUT_MAX_WIDTH = 0.55
+
 /** Gap in px between two side-by-side portraits, at 1000 px canvas short side. */
 export const PAIR_GAP = 8
 

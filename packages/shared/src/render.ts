@@ -57,6 +57,8 @@ export interface Layout {
   clockAnchor: ClockAnchor
   /** Whether the subject may cover the clock at all for this layout. Re-checked each minute. */
   occlusionAllowed: boolean
+  /** The crop leaves the head above the photo rect, where the cut-out is drawn. */
+  popOut?: boolean
 }
 
 export interface WeatherInfo {

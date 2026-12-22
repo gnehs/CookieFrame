@@ -42,6 +42,17 @@ export function placementFor(
   }
 }
 
+/** A crop for `rect` grown upwards by `rise` canvas px, at the same scale. */
+export function growUp(crop: NormRect, rect: Pick<Rect, 'h'>, rise: number): NormRect {
+  const by = (rise * crop.h) / rect.h
+  return { ...crop, y: crop.y - by, h: crop.h + by }
+}
+
+/** Room above `rect` that the photo still covers when `crop` fills the rect. */
+export function roomAbove(crop: NormRect, rect: Rect): number {
+  return Math.min(rect.y, Math.floor((crop.y * rect.h) / crop.h + 1e-6))
+}
+
 /** Maps a normalised source box to canvas px through a placement at `rect`. */
 export function sourceToCanvas(box: NormRect, p: Placement, rect: Rect): Rect {
   const sx = p.dst.w / p.src.w

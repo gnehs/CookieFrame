@@ -10,7 +10,7 @@ import { designSize, hasRoomForPair } from '@cookieframe/render/geometry'
 import type { CalendarProvider } from '../providers/calendar'
 import type { WeatherProvider } from '../providers/weather'
 import { isNight, nextMinute } from '../time'
-import type { LayoutStore } from './layouts'
+import { layoutLook, type LayoutStore } from './layouts'
 import type { RenderFn } from './renderer'
 
 export interface Frame {
@@ -364,14 +364,15 @@ export class FrameScheduler {
       showInfo: rt.showInfo,
     }
     const persist = !!slot?.prepared.matte && !slot.paired
-    const localKey = `${size.width}x${size.height}|${theme}`
-    if (assetId) req.layout = persist ? this.d.layouts.get(assetId, size, theme) : (slot!.layouts.get(localKey) ?? null)
+    const look = layoutLook(theme, req.options)
+    const localKey = `${size.width}x${size.height}|${look}`
+    if (assetId) req.layout = persist ? this.d.layouts.get(assetId, size, look) : (slot!.layouts.get(localKey) ?? null)
     let jpeg: Uint8Array
     try {
       const result = await this.d.render(req)
       jpeg = result.jpeg
       if (assetId && result.layout && JSON.stringify(result.layout) !== JSON.stringify(req.layout)) {
-        if (persist) this.d.layouts.put(assetId, size, theme, result.layout)
+        if (persist) this.d.layouts.put(assetId, size, look, result.layout)
         else slot!.layouts.set(localKey, result.layout)
       }
     } catch (e) {

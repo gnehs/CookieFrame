@@ -64,6 +64,30 @@ describe('theme snapshots (fixed photo and time)', () => {
   })
 })
 
+describe('cinema pop-out', () => {
+  const popped = async (size: RenderRequest['size'], photo: Parameters<typeof loadPhoto>[0], matte = true) => {
+    const req = baseRequest('cinema', size)
+    req.photo = await loadPhoto(photo, { matte })
+    return { ...req, options: { ...req.options, popOut: true } }
+  }
+
+  test('the head rises over the top bar and the time makes room', async () => {
+    const wide = await renderFrame(await popped({ width: 960, height: 540 }, 'person-landscape'))
+    expect(wide.layout?.popOut).toBe(true)
+    await expectMatchesBaseline('cinema-popout-960x540', wide.jpeg)
+    await expectMatchesBaseline('cinema-popout-540x960', (await renderFrame(await popped({ width: 540, height: 960 }, 'person-portrait'))).jpeg)
+  })
+
+  test('a photo without a matte, or one shown whole, looks as it does with the option off', async () => {
+    for (const req of [await popped({ width: 960, height: 540 }, 'person-landscape', false), await popped({ width: 960, height: 540 }, 'person-portrait')]) {
+      const on = await renderFrame(req)
+      const off = await renderFrame({ ...req, options: { ...req.options, popOut: false } })
+      expect(on.layout?.popOut).toBeUndefined()
+      expect(Buffer.from(on.jpeg).equals(Buffer.from(off.jpeg))).toBe(true)
+    }
+  })
+})
+
 describe('glass clock', () => {
   test('bends the photo behind the digits and keeps the subject in front', async () => {
     const req = baseRequest('lockscreen', { width: 960, height: 540 })

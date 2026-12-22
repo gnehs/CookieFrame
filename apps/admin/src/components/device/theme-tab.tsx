@@ -4,6 +4,7 @@ import { useController, useFormContext } from 'react-hook-form'
 import type { ThemeId } from '@cookieframe/shared'
 import type { Draft } from '@/components/device/draft'
 import { thumbnailSlot, type Preview } from '@/components/device/preview'
+import { SwitchField } from '@/components/device/fields'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -55,6 +56,12 @@ export function ThemeTab({ slot, onSlot, ratio, preview }: { slot: Slot; onSlot:
           )
         })}
       </fieldset>
+
+      {field.value === 'cinema' && (
+        <div className="-my-3 border-t pt-3">
+          <SwitchField name="themeOptions.popOut" label="人物出框" description="讓人物的頭探出上方黑邊。沒有去背，或構圖不適合的照片會照原樣顯示。" />
+        </div>
+      )}
 
       <div className="flex flex-col gap-3 border-t pt-6">
         <h3 className="text-sm font-semibold">夜間時段</h3>

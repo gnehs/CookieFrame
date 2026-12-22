@@ -5,7 +5,7 @@ import type { Rect, RgbaImage, ThemeProps } from '@cookieframe/themes'
 export function themeProps(
   req: Pick<RenderRequest, 'now' | 'timeZone' | 'options' | 'weather' | 'events' | 'notification'>,
   design: PixelSize,
-  extra: { photo: RgbaImage | null; photoRect: Rect | null; meta: ThemeProps['meta']; pairedMeta: ThemeProps['pairedMeta']; clockAnchor: ClockAnchor },
+  extra: { photo: RgbaImage | null; photoRect: Rect | null; popOut?: ThemeProps['popOut']; meta: ThemeProps['meta']; pairedMeta: ThemeProps['pairedMeta']; clockAnchor: ClockAnchor },
 ): ThemeProps {
   return {
     size: design,
@@ -16,6 +16,7 @@ export function themeProps(
     meta: extra.meta,
     pairedMeta: extra.pairedMeta,
     photoRect: extra.photoRect,
+    popOut: extra.popOut ?? null,
     clockAnchor: extra.clockAnchor,
     textOnTop: false,
     emphasis: { behind: 'none', front: 'none' },

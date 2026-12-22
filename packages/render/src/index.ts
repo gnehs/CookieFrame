@@ -1,9 +1,9 @@
 import { platform } from '#platform'
 import { container, image } from 'takumi-js/helpers'
-import type { Layout, PixelSize, RenderRequest } from '@cookieframe/shared'
+import type { Layout, NormRect, PixelSize, RenderRequest } from '@cookieframe/shared'
 import { approvalScreen, identifyOverlay, infoOverlay, themes, type Rect, type RgbaImage, type Theme, type ThemeProps } from '@cookieframe/themes'
 import { calibrate } from './calibrate'
-import { designSize, pairTarget } from './geometry'
+import { designSize, growUp, pairTarget, roomAbove } from './geometry'
 import { renderGlass } from './glass'
 import { chooseCrop, computeLayout } from './layout'
 import { alphaOf, checkOcclusion, type OcclusionStats } from './occlusion'
@@ -23,6 +23,7 @@ interface PreparedCanvas extends PhotoCanvas {
   box: Rect
   /** Matte placed on the full design canvas, for the per-minute occlusion check. */
   designMatte: Uint8Array | null
+  popOut: ThemeProps['popOut']
 }
 
 /** Text-layer alpha above which the cut-out is drawn over it. */
@@ -34,10 +35,35 @@ function pairedPhoto(req: RenderRequest, layout: Layout | null) {
   return layout?.pairedAssetId && req.pairedPhoto?.meta.assetId === layout.pairedAssetId ? req.pairedPhoto : null
 }
 
+/** The photo with the subject's head above it. Both come from one resize, so they meet without a seam. */
+async function poppedCanvas(req: RenderRequest, crop: NormRect, rect: Rect): Promise<PreparedCanvas> {
+  const rise = roomAbove(crop, rect)
+  const { image, subject } = await buildPhotoCanvas({
+    photo: req.photo!,
+    paired: null,
+    pairedCrop: null,
+    rect: { w: rect.w, h: rect.h + rise },
+    fit: 'cover',
+    crop: growUp(crop, rect, rise),
+    sharpen: req.calibration.sharpen,
+    wantMatte: true,
+  })
+  const split = rise * rect.w * 4
+  return {
+    image: { width: rect.w, height: rect.h, data: image.data.slice(split) },
+    matte: null,
+    subject: null,
+    box: rect,
+    designMatte: null,
+    popOut: { photo: { width: rect.w, height: rise, data: subject!.data.slice(0, split) }, rect: { x: rect.x, y: rect.y - rise, w: rect.w, h: rise } },
+  }
+}
+
 /** Photo work (decode, crop, resize, matte, cut-out) only changes with photo × layout × device. */
 function preparedCanvas(req: RenderRequest, theme: Theme, layout: Layout, rect: Rect, design: PixelSize) {
   const paired = pairedPhoto(req, layout)
   const wantMatte = theme.needsMatte && (req.photo!.matte !== null || !!paired?.matte)
+  const popOut = !!layout.popOut && layout.crop !== null && req.photo!.matte !== null
   const key = JSON.stringify([
     req.photo!.meta.assetId,
     paired?.meta.assetId ?? null,
@@ -47,6 +73,7 @@ function preparedCanvas(req: RenderRequest, theme: Theme, layout: Layout, rect: 
     layout.crop,
     req.calibration.sharpen,
     wantMatte,
+    popOut,
   ])
   let hit = canvasCache.get(key)
   if (hit) {
@@ -55,6 +82,7 @@ function preparedCanvas(req: RenderRequest, theme: Theme, layout: Layout, rect: 
     return hit
   }
   hit = (async () => {
+    if (popOut) return poppedCanvas(req, layout.crop!, rect)
     const canvas = await buildPhotoCanvas({
       photo: req.photo!,
       paired,
@@ -83,7 +111,7 @@ function preparedCanvas(req: RenderRequest, theme: Theme, layout: Layout, rect: 
         }
       }
     }
-    return { ...canvas, box, designMatte }
+    return { ...canvas, box, designMatte, popOut: null }
   })()
   hit.catch(() => canvasCache.delete(key))
   canvasCache.set(key, hit)
@@ -204,6 +232,7 @@ async function planFrame(req: RenderRequest): Promise<FramePlan> {
   const probe = themeProps(req, design, {
     photo: canvas?.image ?? null,
     photoRect: canvas?.box ?? rect,
+    popOut: canvas?.popOut ?? null,
     meta: req.photo?.meta ?? null,
     pairedMeta: pairedPhoto(req, layout)?.meta ?? null,
     clockAnchor: layout?.clockAnchor ?? 'top-center',

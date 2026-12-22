@@ -11,8 +11,8 @@ import type {
   ThemeOptions,
 } from '@cookieframe/shared'
 import { themes, zonedParts, type Rect } from '@cookieframe/themes'
-import { CROP_ZOOMS, LAYOUT_WEIGHTS as LW, MAX_UPSCALE, MIN_CROP_KEEP, SUBJECT } from './constants'
-import { designSize, hasRoomForPair, intersectArea, pairTarget, placementFor, sourceToCanvas, type Placement } from './geometry'
+import { CROP_ZOOMS, LAYOUT_WEIGHTS as LW, MAX_UPSCALE, MIN_CROP_KEEP, POP_OUT_MAX_WIDTH, SUBJECT } from './constants'
+import { designSize, growUp, hasRoomForPair, intersectArea, pairTarget, placementFor, roomAbove, sourceToCanvas, type Placement } from './geometry'
 import { buildTube, fitHeight, tubeInk } from './tube'
 import { alphaOf, checkOcclusion } from './occlusion'
 import { themeProps } from './props'
@@ -200,6 +200,30 @@ function viableCrops(source: PixelSize, target: Pick<Rect, 'w' | 'h'>, focus: Fo
   return out.length ? out : [{ crop: null, focus: 1 }]
 }
 
+/**
+ * The best crop that leaves the head above `rect`, or null when the photo does not lend itself:
+ * the head touches the photo's own top edge, there is no room to move, or the subject is too wide.
+ */
+function popOutCrop(source: PixelSize, rect: Rect, rise: { min: number; max: number }, subject: Subject, focus: Focus): NormRect | null {
+  const { box } = subject
+  if (box.y * subject.height < 1) return null
+  let best: { score: number; crop: NormRect | null } = { score: -Infinity, crop: null }
+  for (const c of candidateCrops(source, rect)) {
+    const px = rect.h / c.h
+    const y = Math.min(box.y + (rise.max * rect.y) / px, 1 - c.h)
+    if ((y - box.y) * px < rise.min * rect.y) continue
+    const crop = { ...c, y }
+    const row = Math.min(subject.height - 1, Math.round(y * subject.height)) * subject.width
+    let across = 0
+    for (let x = Math.round(c.x * subject.width); x < Math.round((c.x + c.w) * subject.width); x++) across += subject.mask[row + x]!
+    if (across > POP_OUT_MAX_WIDTH * c.w * subject.width) continue
+    const f = focus(growUp(crop, rect, roomAbove(crop, rect)))
+    const score = LW.focus * f.score + LW.kept * c.w * c.h
+    if (f.keeps && score > best.score) best = { score, crop }
+  }
+  return best.crop
+}
+
 /** Ink and matte resampled onto a coarse grid for scoring. */
 function gridMatte(probe: MatteProbe, placement: Placement, rect: Rect, design: PixelSize) {
   const gw = Math.ceil(design.width / GRID)
@@ -323,7 +347,11 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
 
   const source = await platform.sizeOf(input.photo.source)
   const matte = input.photo.matte ? await matteProbe(input.photo.matte) : null
-  const focus = focusOf(input.photo.meta, matte && subjectOf(matte))
+  const subject = matte && subjectOf(matte)
+  const focus = focusOf(input.photo.meta, subject)
+  const rise = theme.popOut?.(input.options)
+  const popped = rise && subject ? popOutCrop(source, rect, rise, subject, focus) : null
+  if (popped) return { ...fallback, crop: popped, popOut: true }
   let target: Pick<Rect, 'w' | 'h'> = rect
   let crops = theme.photoFit === 'contain' ? [{ crop: null, focus: 1 }] : viableCrops(source, target, focus)
   let second: PairedHalf | null = null

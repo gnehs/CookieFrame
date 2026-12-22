@@ -43,6 +43,8 @@ export interface ThemeProps {
   /** The right-hand photo when two portraits share the screen; `meta` is then the left one. */
   pairedMeta: PhotoMeta | null
   photoRect: Rect | null
+  /** The part of the subject above `photoRect`, cut out, when it rises out of the picture. */
+  popOut: { photo: RgbaImage; rect: Rect } | null
   clockAnchor: ClockAnchor
   /** True when the behind-subject layer is drawn above the subject this minute. */
   textOnTop: boolean
@@ -79,6 +81,11 @@ export interface Theme {
   photoFit: 'cover' | 'contain'
   /** Where the photo goes on the canvas; null for no photo. Crops are chosen for this aspect. */
   photoRect(size: PixelSize, options: ThemeOptions): Rect | null
+  /**
+   * How far the subject may rise above the photo rect, as shares of the room above it. Null, or
+   * absent, when it stays inside.
+   */
+  popOut?(options: ThemeOptions): { min: number; max: number } | null
   /** Opaque bottom layer: photo plus any frame, bars, or panels. */
   background(p: ThemeProps): ThemeNode
   /** Text the subject may cover (clock, masthead). Transparent elsewhere. */

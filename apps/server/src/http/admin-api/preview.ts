@@ -26,6 +26,7 @@ export function previewRoutes(s: Services) {
         'x-theme': req.theme,
         'x-render-size': `${req.size.width}x${req.size.height}`,
         'x-has-matte': req.photo?.matte ? '1' : '0',
+        'x-pop-out': result.layout?.popOut ? '1' : '0',
         'x-occlusion-reason': encodeURIComponent(result.occlusionRejectReason ?? ''),
       })
     })

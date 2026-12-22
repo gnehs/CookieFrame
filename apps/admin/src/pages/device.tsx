@@ -9,6 +9,7 @@ import { useBlobUrl } from '@/components/authed-image'
 import { ApproveButton, DeviceActions } from '@/components/device-actions'
 import { deviceName, useDevices, type DeviceDto } from '@/components/device-select'
 import { ClockTab } from '@/components/device/clock-tab'
+import { themes } from '@cookieframe/themes'
 import { Draft, draftSize, lookOf, toDraft, toSettings } from '@/components/device/draft'
 import { usePreview, type Preview } from '@/components/device/preview'
 import { ScreenTab } from '@/components/device/screen-tab'
@@ -120,7 +121,7 @@ function Editor({ device }: { device: DeviceDto }) {
               </div>
             )}
           </header>
-          <Stage device={device} ratio={size.width / size.height} preview={preview} onShuffle={() => setShuffle((n) => n + 1)} />
+          <Stage device={device} ratio={size.width / size.height} preview={preview} depth={themes[draft[slot]].popOut?.(draft.themeOptions) ? 'popOut' : themes[draft[slot]].needsMatte ? 'clock' : null} onShuffle={() => setShuffle((n) => n + 1)} />
         </div>
 
         <form onSubmit={submit} noValidate className="flex flex-col border-l px-4 pt-5 pb-4 sm:px-8 xl:px-6 xl:pt-8">
@@ -148,7 +149,7 @@ function Editor({ device }: { device: DeviceDto }) {
 }
 
 /** The preview in its frame, as large as the wall allows. */
-function Stage({ device, ratio, preview, onShuffle }: { device: DeviceDto; ratio: number; preview: Preview; onShuffle: () => void }) {
+function Stage({ device, ratio, preview, depth, onShuffle }: { device: DeviceDto; ratio: number; preview: Preview; depth: Depth; onShuffle: () => void }) {
   // Until the first preview arrives, the frame keeps showing what it showed on the page before.
   const { data: now } = useBlobUrl(framePath(device), device.frameId)
   const url = preview.url ?? now
@@ -171,7 +172,7 @@ function Stage({ device, ratio, preview, onShuffle }: { device: DeviceDto; ratio
       </div>
       <div className="relative mx-auto flex w-full max-w-3xl items-center gap-4 pt-3 xl:pt-5">
         <p role="status" className="line-clamp-2 min-w-0 flex-1 text-sm text-muted-foreground">
-          {preview.error ? `無法產生預覽：${errText(preview.error)}` : preview.clock && describeClock(preview.clock)}
+          {preview.error ? `無法產生預覽：${errText(preview.error)}` : preview.subject && describeSubject(preview.subject, depth)}
         </p>
         <Button type="button" variant="outline" size="sm" onClick={onShuffle} disabled={preview.busy}>
           <ShuffleIcon data-icon="inline-start" />
@@ -183,7 +184,16 @@ function Stage({ device, ratio, preview, onShuffle }: { device: DeviceDto; ratio
   )
 }
 
-function describeClock(p: NonNullable<Preview['clock']>): string {
+/** What the theme uses the cut-out for: covering the clock, or rising out of the picture. */
+type Depth = 'clock' | 'popOut' | null
+
+/** What the subject does in this picture, and why not when it does nothing. */
+function describeSubject(p: NonNullable<Preview['subject']>, depth: Depth): string {
+  if (!depth) return ''
+  if (depth === 'popOut') {
+    if (p.poppedOut) return '人物會探出上方黑邊。'
+    return p.hasMatte ? '這張照片的構圖不適合出框，人物會留在畫面內。' : '這張照片沒有去背遮罩，人物會留在畫面內。'
+  }
   if (!p.hasMatte) return '這張照片沒有去背遮罩，時鐘會在最上層。'
   return p.reason ? `時鐘在最上層：${p.reason}` : '人物會遮住部分時鐘。'
 }

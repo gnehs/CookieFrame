@@ -69,7 +69,7 @@ export interface Preview {
   busy: boolean
   error: unknown
   /** Null until something was drawn. `reason`: why the clock is on top; empty when the subject covers it. */
-  clock: { hasMatte: boolean; reason: string } | null
+  subject: { hasMatte: boolean; reason: string; poppedOut: boolean } | null
 }
 
 /**
@@ -130,13 +130,13 @@ export function usePreview(deviceId: string, look: Look | null, shuffle: number)
     thumbnails,
     busy: scene.isFetching || server.isFetching || (live && !stage),
     error: scene.error ?? (stage && 'error' in stage ? stage.error : null) ?? server.error,
-    clock: drawn ? { hasMatte: drawn.hasMatte, reason: drawn.reason ?? '' } : (server.data ?? null),
+    subject: drawn ? { hasMatte: drawn.hasMatte, reason: drawn.reason ?? '', poppedOut: drawn.poppedOut } : (server.data ?? null),
   }
 }
 
 async function serverDraw(body: object, signal: AbortSignal) {
   const { blob, headers } = await post('/api/Admin/Preview', body, signal)
-  return { url: URL.createObjectURL(blob), hasMatte: headers.get('x-has-matte') === '1', reason: decodeURIComponent(headers.get('x-occlusion-reason') ?? '') }
+  return { url: URL.createObjectURL(blob), hasMatte: headers.get('x-has-matte') === '1', reason: decodeURIComponent(headers.get('x-occlusion-reason') ?? ''), poppedOut: headers.get('x-pop-out') === '1' }
 }
 
 /** The server's picture, for the seconds the browser's renderer takes to load, and when it cannot run. */
