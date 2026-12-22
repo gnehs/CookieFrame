@@ -28,17 +28,6 @@ function accountsHealth(s: Services) {
   })
 }
 
-export async function mattingHealth(s: Services) {
-  const url = s.settings.cookieFrame.Matting.Url
-  try {
-    const r = await s.fetch(`${url.replace(/\/+$/, '')}/healthz`, { signal: AbortSignal.timeout(3_000) })
-    const body = (await r.json().catch(() => null)) as Record<string, unknown> | null
-    return { url, reachable: r.ok, status: r.status, body, error: r.ok ? null : `HTTP ${r.status}` }
-  } catch (e) {
-    return { url, reachable: false, status: null, body: null, error: (e as Error).message }
-  }
-}
-
 /** §5.4 + §12 系統: Immich versions and permissions, matting health, queue, cache, settings. */
 export function systemRoutes(s: Services) {
   return new Hono()
@@ -71,7 +60,7 @@ export function systemRoutes(s: Services) {
       )
       return c.json({ accounts })
     })
-    .get('/Matting', async (c) => c.json(await mattingHealth(s)))
+    .get('/Matting', (c) => c.json(s.matting.status()))
     .get('/Settings', (c) => c.json(publicSettings(s)))
     .put('/Settings', zv('json', SettingsPatch), async (c) => {
       try {

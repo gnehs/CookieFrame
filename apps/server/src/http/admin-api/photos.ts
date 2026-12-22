@@ -1,9 +1,10 @@
-import { desc, eq, and, sql } from 'drizzle-orm'
+import { desc, eq, sql } from 'drizzle-orm'
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { schema } from '../../db'
 import { THRESHOLDS, verdictFor, type FilterReason } from '../../library/filters'
 import type { Account } from '../../library/accounts'
+import { matteKey } from '../../photos/matting'
 import type { Services } from '../../services'
 import { buildRenderRequest, PreviewBody, PreviewError } from './render-request'
 import type { FrameInspection } from '../../render/index'
@@ -29,8 +30,7 @@ export function photoRoutes(s: Services) {
     s.db
       .select()
       .from(schema.mattes)
-      .where(and(eq(schema.mattes.checksum, checksum), eq(schema.mattes.edited, edited)))
-      .orderBy(desc(schema.mattes.updatedAt))
+      .where(eq(schema.mattes.key, matteKey(checksum, edited, s.matting.modelVersion)))
       .get()
 
   const matteStatus = (row: PhotoRow, edited = false): 'ready' | 'failed' | 'none' => matteRow(row.checksum, edited)?.status ?? 'none'

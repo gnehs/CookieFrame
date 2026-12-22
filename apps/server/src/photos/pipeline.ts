@@ -67,7 +67,6 @@ export class PhotoPipeline {
     private readonly cache: DiskCache,
     private readonly matting: MattingService,
     private readonly analyzer: PhotoAnalyzer,
-    private readonly mattingEnabled: () => boolean,
   ) {}
 
   private async cached(key: string, load: () => Promise<Uint8Array>): Promise<Uint8Array> {
@@ -101,9 +100,7 @@ export class PhotoPipeline {
     const meta = await sharp(source).metadata()
     const [faces, matte] = await Promise.all([
       account.client.getFaces(asset.id).catch(() => [] as Face[]),
-      this.mattingEnabled() && !this.analyzer.row(asset.id)?.depthDisabled
-        ? this.matting.matteFor(asset.checksum, !!asset.isEdited, source).catch(() => null)
-        : Promise.resolve(null),
+      this.analyzer.row(asset.id)?.depthDisabled ? null : this.matting.matteFor(asset.checksum, !!asset.isEdited, source).catch(() => null),
     ])
     return {
       meta: {

@@ -7,11 +7,11 @@ export const CookieFrameSettings = z.object({
   NotifyImageHosts: z.array(z.string()).default([]),
   Matting: z
     .object({
-      Url: z.string().default('http://matting:8000'),
+      Enabled: z.boolean().default(true),
       IdleUnloadSeconds: z.number().int().positive().default(300),
       Prefetch: z.boolean().default(true),
     })
-    .default({ Url: 'http://matting:8000', IdleUnloadSeconds: 300, Prefetch: true }),
+    .default({ Enabled: true, IdleUnloadSeconds: 300, Prefetch: true }),
   Cache: z.object({ MaxGB: z.number().positive().default(20) }).default({ MaxGB: 20 }),
   Filters: z
     .object({

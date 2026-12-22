@@ -16,6 +16,7 @@ import { History } from './library/history'
 import { Selector } from './library/selector'
 import { NotificationCenter } from './notify/service'
 import { sendAssetRequested } from './notify/webhook'
+import { ChildMatteEngine, type MatteEngine } from './photos/matte-engine'
 import { MattingService } from './photos/matting'
 import { PhotoPipeline } from './photos/pipeline'
 import { CalendarProvider } from './providers/calendar'
@@ -28,6 +29,7 @@ export interface ServiceOverrides {
   render?: RenderFn
   clock?: Clock
   fetch?: typeof fetch
+  matteEngine?: MatteEngine
   /** Defaults to <configDir>/cookieframe.db; ':memory:' for tests. */
   dbPath?: string
   log?: (m: string) => void
@@ -90,8 +92,11 @@ export async function createServices(config: ServerConfig, o: ServiceOverrides =
   })
 
   const cache = new DiskCache(join(config.cacheDir), () => settings.cookieFrame.Cache.MaxGB * 1024 ** 3)
-  const matting = new MattingService(db, cache, () => settings.cookieFrame.Matting.Url, config.timing.matteTimeoutMs, fetchImpl)
-  const pipeline = new PhotoPipeline(cache, matting, analyzer, () => !!settings.cookieFrame.Matting.Url)
+  const engine =
+    o.matteEngine ??
+    new ChildMatteEngine({ ...config.matting, idleMs: () => settings.cookieFrame.Matting.IdleUnloadSeconds * 1000, timeoutMs: config.timing.matteTimeoutMs, log })
+  const matting = new MattingService(db, cache, engine, { enabled: () => settings.cookieFrame.Matting.Enabled, waitMs: config.timing.matteWaitMs })
+  const pipeline = new PhotoPipeline(cache, matting, analyzer)
   const weather = new WeatherProvider(() => settings.current.General, fetchImpl)
   const calendar = new CalendarProvider(() => settings.current.General.Webcalendars, config.timeZone, fetchImpl)
   const devices = new DeviceService(db, () => settings.cookieFrame.DeviceDefaults)
@@ -130,6 +135,7 @@ export async function createServices(config: ServerConfig, o: ServiceOverrides =
       selector.reset()
       scheduler.resetPhotos()
     }
+    if (!settings.cookieFrame.Matting.Enabled) matting.unload()
     void checkHealth()
     scheduler.invalidate(null)
   })

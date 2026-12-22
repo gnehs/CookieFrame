@@ -3,6 +3,8 @@ import type { RenderRequest } from '@cookieframe/shared'
 import { toDeviceId } from '@cookieframe/shared'
 import { eq } from 'drizzle-orm'
 import { schema } from '../src/db'
+import { MODEL_VERSION } from '../src/photos/matte-engine'
+import { matteKey } from '../src/photos/matting'
 import { ALBUM, startFakeImmich, uuid, type FakeImmich } from './helpers/fake-immich'
 import { fakeRender, harness, testConfig, writeSettings, type Harness } from './helpers/harness'
 
@@ -23,7 +25,7 @@ async function boot(extra: Parameters<typeof harness>[1] = {}, cookieFrame: Reco
   writeSettings(config.configDir, {
     General: { AdminPassword: PASSWORD, Interval: 45 },
     Accounts: [{ ImmichServerUrl: immich.url, ApiKey: 'test-key', ShowFavorites: true, Albums: [ALBUM] }],
-    CookieFrame: { Matting: { Url: 'http://127.0.0.1:9' }, ...cookieFrame },
+    CookieFrame: { Matting: { IdleUnloadSeconds: 90 }, ...cookieFrame },
   })
   h = await harness(config, extra)
   return h
@@ -216,7 +218,7 @@ describe('/api/Admin/Photos', () => {
     const id = uuid(6)
     const asset = await h!.services.accounts.all[0]!.client.getAsset(id)
     await h!.services.cache.put('mattes/x.png', new Uint8Array([1, 2, 3]))
-    h!.services.db.insert(schema.mattes).values({ key: `${asset.checksum}|0|v1`, checksum: asset.checksum, edited: false, modelVersion: 'v1', path: 'mattes/x.png', status: 'ready', error: null, updatedAt: new Date() }).run()
+    h!.services.db.insert(schema.mattes).values({ key: matteKey(asset.checksum, false, MODEL_VERSION), checksum: asset.checksum, edited: false, modelVersion: MODEL_VERSION, path: 'mattes/x.png', status: 'ready', error: null, updatedAt: new Date() }).run()
     const matte = await get(`/api/Admin/Photos/${id}/Matte`)
     expect(matte.status).toBe(200)
     expect(matte.headers.get('content-type')).toBe('image/png')
@@ -290,8 +292,7 @@ describe('/api/Admin/System', () => {
     expect(immichInfo.accounts[0].version).toBe('4.0.0')
     expect(Array.isArray(immichInfo.accounts[0].missing)).toBe(true)
     const matting = (await (await get('/api/Admin/System/Matting')).json()) as any
-    expect(matting).toMatchObject({ reachable: false })
-    expect(matting.error).toBeTruthy()
+    expect(matting).toMatchObject({ enabled: true, loaded: false, device: null, modelVersion: MODEL_VERSION, lastError: null })
   })
 
   test('settings patch merges and never exposes the notify token', async () => {
@@ -303,7 +304,7 @@ describe('/api/Admin/System', () => {
     expect(h!.services.settings.cookieFrame.Filters.Screenshots).toBe(false)
     expect(h!.services.settings.cookieFrame.Cache.MaxGB).toBe(5)
     expect(h!.services.settings.cookieFrame.NotifyToken).toBe('secret-token')
-    expect(h!.services.settings.cookieFrame.Matting.Url).toBe('http://127.0.0.1:9')
+    expect(h!.services.settings.cookieFrame.Matting.IdleUnloadSeconds).toBe(90)
     expect((await send('PUT', '/api/Admin/System/Settings', { Cache: { MaxGB: -1 } })).status).toBe(400)
   })
 
@@ -314,17 +315,28 @@ describe('/api/Admin/System', () => {
     expect(r.headers.get('content-disposition')).toContain('attachment')
     const body = (await r.json()) as any
     expect(body.Accounts[0].immichServerUrl).toBe(immich!.url)
-    expect(body.CookieFrame.Matting.Url).toBe('http://127.0.0.1:9')
+    expect(body.CookieFrame.Matting.IdleUnloadSeconds).toBe(90)
     expect(body.devices[0].clientIdentifier).toBe('d7')
   })
 
-  test('overview flags an unreachable matting service and offline devices', async () => {
-    await boot()
+  test('overview flags failing matting, a CPU fallback and offline devices', async () => {
+    await boot({
+      matteEngine: {
+        modelVersion: MODEL_VERSION,
+        status: () => ({ device: 'cpu', loaded: false, cudaError: 'no CUDA-capable device' }),
+        run: () => Promise.reject(new Error('out of memory')),
+        stop: () => {},
+      },
+    })
+    const id = uuid(5)
+    const account = h!.services.accounts.all[0]!
+    await h!.services.pipeline.prepare({ asset: await account.client.getAsset(id), account }, null)
     await checkIn('d8')
     await h!.services.checkHealth()
     const o = (await (await get('/api/Admin/Overview')).json()) as any
     expect(o.devices).toHaveLength(1)
     expect(o.accounts[0].version).toBe('4.0.0')
-    expect(Array.isArray(o.warnings)).toBe(true)
+    expect(o.warnings).toContainEqual({ code: 'matting-down', detail: 'out of memory' })
+    expect(o.warnings).toContainEqual({ code: 'matting-on-cpu', detail: 'no CUDA-capable device' })
   })
 })

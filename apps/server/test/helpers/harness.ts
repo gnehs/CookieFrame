@@ -24,6 +24,8 @@ export function testConfig(over: Partial<Omit<ServerConfig, 'timing'>> & { timin
     version: '0.1.0-test',
     frameDir: join(import.meta.dir, '../../../frame'),
     adminDistDir: join(configDir, 'no-admin'),
+    // No model here: tests never start the real one, even where models/ holds an export.
+    matting: { modelPath: join(configDir, 'no-model.onnx'), device: 'cpu', threads: 1 },
     ...over,
     timing: { ...DEFAULT_TIMING, ...over.timing },
   }

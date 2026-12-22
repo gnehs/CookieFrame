@@ -4,7 +4,7 @@ import { cacheUsage } from './cache'
 import { deviceDto } from './devices'
 import { jobsSnapshot } from './jobs'
 
-export type WarningCode = 'no-accounts' | 'immich-error' | 'immich-rejected' | 'immich-unverified' | 'matting-down' | 'device-offline'
+export type WarningCode = 'no-accounts' | 'immich-error' | 'immich-rejected' | 'immich-unverified' | 'matting-down' | 'matting-on-cpu' | 'device-offline'
 
 /** 總覽: device state plus the problems an operator should see first. */
 export function overviewRoutes(s: Services) {
@@ -18,7 +18,8 @@ export function overviewRoutes(s: Services) {
       else if (h?.support?.kind === 'unverified') warnings.push({ code: 'immich-unverified', detail: `${a.url} ${h.version ?? ''}` })
     }
     const matting = s.matting.status()
-    if (s.settings.cookieFrame.Matting.Url && (!matting.available || matting.lastError)) warnings.push({ code: 'matting-down', detail: matting.lastError ?? '' })
+    if (matting.enabled && matting.lastError) warnings.push({ code: 'matting-down', detail: matting.lastError })
+    if (matting.enabled && matting.cudaError) warnings.push({ code: 'matting-on-cpu', detail: matting.cudaError })
     for (const d of devices) if (!d.online) warnings.push({ code: 'device-offline', detail: d.name || d.clientIdentifier })
     return c.json({
       devices,

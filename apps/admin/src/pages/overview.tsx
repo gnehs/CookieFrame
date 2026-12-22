@@ -16,7 +16,8 @@ const WARNING: Record<string, string> = {
   'immich-error': 'Immich 連線失敗',
   'immich-rejected': 'Immich 版本過舊（需 3.3.0 以上）',
   'immich-unverified': 'Immich 版本較新，尚未驗證',
-  'matting-down': '去背服務無法使用，時鐘改放最上層',
+  'matting-down': '去背失敗，時鐘改放最上層',
+  'matting-on-cpu': '去背無法使用 GPU，已改用 CPU',
   'device-offline': '相框離線',
 }
 
@@ -33,7 +34,7 @@ export function OverviewPage() {
           {o.warnings.length > 0 && (
             <div className="flex flex-col gap-2">
               {o.warnings.map((w, i) => (
-                <Alert key={i} variant={w.code === 'device-offline' || w.code === 'immich-unverified' ? 'default' : 'destructive'}>
+                <Alert key={i} variant={['device-offline', 'immich-unverified', 'matting-on-cpu'].includes(w.code) ? 'default' : 'destructive'}>
                   <TriangleAlertIcon />
                   <AlertTitle>{WARNING[w.code]}</AlertTitle>
                   {w.detail && <AlertDescription>{w.detail}</AlertDescription>}
@@ -44,7 +45,7 @@ export function OverviewPage() {
 
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             <Stat title="Immich" value={o.accounts.map((a) => a.version ?? '?').join(' / ') || '未設定'} hint={`${o.accounts.length} 個帳號`} />
-            <Stat title="去背服務" value={o.matting.available && !o.matting.lastError ? '正常' : '不可用'} hint={o.matting.modelVersion ?? o.matting.lastError ?? '尚未連線'} />
+            <Stat title="去背" value={!o.matting.enabled ? '已停用' : o.matting.lastError ? '不可用' : '正常'} hint={o.matting.device ? `在 ${o.matting.device === 'cuda' ? 'GPU' : 'CPU'} 執行` : '尚未處理過照片'} />
             <Stat title="背景佇列" value={`${o.jobs.queue.pending + o.jobs.queue.waiting + o.matting.queued}`} hint={o.jobs.paused ? '已暫停' : `已分析 ${o.jobs.analyzed} 張`} />
             <Card>
               <CardHeader>

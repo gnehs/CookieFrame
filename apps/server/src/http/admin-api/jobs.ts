@@ -6,7 +6,7 @@ import type { Services } from '../../services'
 export function jobsSnapshot(s: Services) {
   const status = s.jobs.status()
   const analyzed = s.db.select({ n: count() }).from(schema.photos).where(isNotNull(schema.photos.analyzedAt)).get()?.n ?? 0
-  const mattes = s.db.select({ status: schema.mattes.status, n: count() }).from(schema.mattes).groupBy(schema.mattes.status).all()
+  const mattes = s.db.select({ status: schema.mattes.status, n: count() }).from(schema.mattes).where(eq(schema.mattes.modelVersion, s.matting.modelVersion)).groupBy(schema.mattes.status).all()
   const failed = s.db
     .select({ kind: schema.jobs.kind, key: schema.jobs.key, error: schema.jobs.error, attempts: schema.jobs.attempts, updatedAt: schema.jobs.updatedAt })
     .from(schema.jobs)

@@ -43,10 +43,21 @@ describe('settings import (§11.1)', () => {
     expect(s.current.Accounts[0]!.ImagesUntilDate).toBe('2020-01-02T00:00:00')
     expect(s.cookieFrame.NotifyToken).toBe('tok')
     expect(s.cookieFrame.Cache.MaxGB).toBe(5)
-    expect(s.cookieFrame.Matting.Url).toBe('http://matting:8000')
+    expect(s.cookieFrame.Matting).toEqual({ Enabled: true, IdleUnloadSeconds: 300, Prefetch: true })
 
     writeSettings(dir, YML.replace('Interval: 30', 'Interval: 99'), 'Settings.yml')
     expect(boot(dir).current.General.Interval).toBe(30)
+  })
+
+  test('files written for the separate matting service still load, and its empty Url still means off', () => {
+    for (const source of ['database', 'file'] as const) {
+      const withUrl = tempDir()
+      writeSettings(withUrl, `${YML}  Matting:\n    Url: http://matting:8000\n    IdleUnloadSeconds: 60\n`, 'Settings.yml')
+      expect(boot(withUrl, source).cookieFrame.Matting).toEqual({ Enabled: true, IdleUnloadSeconds: 60, Prefetch: true })
+      const off = tempDir()
+      writeSettings(off, `${YML}  Matting:\n    Url: ''\n`, 'Settings.yml')
+      expect(boot(off, source).cookieFrame.Matting.Enabled).toBe(false)
+    }
   })
 
   test('json is preferred over yml and keys match case-insensitively', () => {

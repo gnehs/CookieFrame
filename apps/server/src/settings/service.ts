@@ -30,6 +30,13 @@ function readSettingsFile(path: string): unknown {
   return path.toLowerCase().endsWith('.json') ? JSON.parse(text) : Bun.YAML.parse(text)
 }
 
+/** Before matting moved into the server, an empty `Matting.Url` was how it was switched off. */
+function migrateMattingUrl(raw: unknown): unknown {
+  const matting = (raw as { Matting?: { Url?: unknown; Enabled?: unknown } } | null)?.Matting
+  if (matting?.Url !== '' || matting.Enabled !== undefined) return raw
+  return { ...(raw as object), Matting: { ...matting, Enabled: false } }
+}
+
 export interface Snapshot {
   /** As stored: ApiKeyFile unresolved, secrets included. What the admin API edits. */
   raw: LegacySettings
@@ -145,7 +152,7 @@ export class SettingsService {
 
   private parseCookieFrame(raw: unknown, strict: boolean): CookieFrameSettings {
     const schemaFor = strict ? CookieFrameSettings.strict() : CookieFrameSettings
-    const r = schemaFor.safeParse(raw ?? {})
+    const r = schemaFor.safeParse(migrateMattingUrl(raw) ?? {})
     if (!r.success) throw new SettingsInvalidError(`CookieFrame: ${r.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`)
     return r.data
   }

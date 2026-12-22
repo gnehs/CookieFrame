@@ -30,7 +30,7 @@ const PERMISSION: Record<string, string> = {
 }
 
 const MattingForm = z.object({
-  url: z.string(),
+  enabled: z.boolean(),
   idle: z.number().int().positive('必須是正整數'),
   prefetch: z.boolean(),
   maxGB: z.number().positive('必須大於 0'),
@@ -41,13 +41,12 @@ export function SystemPage() {
   const qc = useQueryClient()
   const sys = useQuery({ queryKey: ['system'], queryFn: () => ok(client.api.Admin.System.$get()), refetchInterval: 5000 })
   const immich = useQuery({ queryKey: ['system-immich'], queryFn: () => ok(client.api.Admin.System.Immich.$get()), staleTime: 30_000 })
-  const matting = useQuery({ queryKey: ['system-matting'], queryFn: () => ok(client.api.Admin.System.Matting.$get()), staleTime: 10_000 })
   const cf = useQuery({ queryKey: ['cf-settings'], queryFn: () => ok(client.api.Admin.System.Settings.$get()) })
 
   const recheck = useMutation({
     mutationFn: async () => {
       await ok(client.api.Admin.System.Check.$post())
-      await Promise.all([immich.refetch(), matting.refetch(), sys.refetch()])
+      await Promise.all([immich.refetch(), sys.refetch()])
     },
     onSuccess: () => toast.success('已重新檢查'),
     onError: (e) => toast.error(errText(e)),
@@ -125,24 +124,22 @@ export function SystemPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>去背服務</CardTitle>
-            <CardDescription>{matting.data?.url}</CardDescription>
+            <CardTitle>去背</CardTitle>
+            <CardDescription>{s.matting.modelVersion}</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-2 text-sm">
-            {matting.isPending ? (
-              <Skeleton className="h-8 w-full" />
-            ) : matting.data!.reachable ? (
-              <div className="flex items-center gap-2">
-                <Badge>正常</Badge>
-                <span className="text-muted-foreground">{JSON.stringify(matting.data!.body)}</span>
-              </div>
-            ) : (
+            <div className="flex flex-wrap gap-2">
+              {!s.matting.enabled ? <Badge variant="outline">已停用</Badge> : s.matting.lastError ? <Badge variant="destructive">不可用</Badge> : <Badge>正常</Badge>}
+              {s.matting.device && <Badge variant="secondary">{s.matting.device === 'cuda' ? 'GPU（CUDA）' : 'CPU'}</Badge>}
+              <Badge variant="outline">{s.matting.loaded ? '模型已載入' : '模型未載入，需要時才載入'}</Badge>
+            </div>
+            {s.matting.enabled && s.matting.lastError && (
               <Alert variant="destructive">
-                <AlertTitle>無法連線</AlertTitle>
-                <AlertDescription>{matting.data!.error}。相框仍會正常運作，時鐘改放最上層。</AlertDescription>
+                <AlertTitle>去背失敗</AlertTitle>
+                <AlertDescription>{s.matting.lastError}。相框仍會正常運作，時鐘改放最上層。</AlertDescription>
               </Alert>
             )}
-            {s.matting.lastError && <p className="text-muted-foreground">最近錯誤：{s.matting.lastError}</p>}
+            {s.matting.cudaError && <p className="text-muted-foreground">無法使用 GPU，已改用 CPU：{s.matting.cudaError}</p>}
           </CardContent>
         </Card>
 
@@ -199,15 +196,15 @@ export function SystemPage() {
   )
 }
 
-function SettingsForm({ cf }: { cf: { Matting: { Url: string; IdleUnloadSeconds: number; Prefetch: boolean }; Cache: { MaxGB: number } } & Record<string, unknown> }) {
+function SettingsForm({ cf }: { cf: { Matting: { Enabled: boolean; IdleUnloadSeconds: number; Prefetch: boolean }; Cache: { MaxGB: number } } & Record<string, unknown> }) {
   const qc = useQueryClient()
   const form = useForm<MattingForm>({
     resolver: zodResolver(MattingForm),
-    defaultValues: { url: cf.Matting.Url, idle: cf.Matting.IdleUnloadSeconds, prefetch: cf.Matting.Prefetch, maxGB: cf.Cache.MaxGB },
+    defaultValues: { enabled: cf.Matting.Enabled, idle: cf.Matting.IdleUnloadSeconds, prefetch: cf.Matting.Prefetch, maxGB: cf.Cache.MaxGB },
   })
   const save = useMutation({
-    mutationFn: (f: MattingForm) => ok(client.api.Admin.System.Settings.$put({ json: { Matting: { Url: f.url.trim(), IdleUnloadSeconds: f.idle, Prefetch: f.prefetch }, Cache: { MaxGB: f.maxGB } } })),
-    onSuccess: () => (toast.success('已儲存'), qc.invalidateQueries({ queryKey: ['cf-settings'] }), qc.invalidateQueries({ queryKey: ['system'] }), qc.invalidateQueries({ queryKey: ['system-matting'] })),
+    mutationFn: (f: MattingForm) => ok(client.api.Admin.System.Settings.$put({ json: { Matting: { Enabled: f.enabled, IdleUnloadSeconds: f.idle, Prefetch: f.prefetch }, Cache: { MaxGB: f.maxGB } } })),
+    onSuccess: () => (toast.success('已儲存'), qc.invalidateQueries({ queryKey: ['cf-settings'] }), qc.invalidateQueries({ queryKey: ['system'] })),
     onError: (e) => toast.error(errText(e)),
   })
   const { errors } = form.formState
@@ -216,17 +213,17 @@ function SettingsForm({ cf }: { cf: { Matting: { Url: string; IdleUnloadSeconds:
       <form onSubmit={form.handleSubmit((f) => save.mutate(f))}>
         <CardHeader>
           <CardTitle>去背與快取設定</CardTitle>
-          <CardDescription>網址留空會停用去背，時鐘一律放最上層。</CardDescription>
+          <CardDescription>停用去背後，時鐘一律放最上層。</CardDescription>
         </CardHeader>
         <CardContent className="py-4">
           <FieldGroup>
-            <Field>
-              <FieldLabel htmlFor="mu">去背服務網址</FieldLabel>
-              <Input id="mu" placeholder="http://matting:8000" {...form.register('url')} />
+            <Field orientation="horizontal">
+              <Switch id="me" checked={form.watch('enabled')} onCheckedChange={(v) => form.setValue('enabled', v, { shouldDirty: true })} />
+              <FieldLabel htmlFor="me">啟用去背</FieldLabel>
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field data-invalid={!!errors.idle}>
-                <FieldLabel htmlFor="mi">閒置多久釋放顯存（秒）</FieldLabel>
+                <FieldLabel htmlFor="mi">閒置多久釋放模型記憶體（秒）</FieldLabel>
                 <Input id="mi" type="number" aria-invalid={!!errors.idle} {...form.register('idle', { valueAsNumber: true })} />
                 <FieldError errors={[errors.idle]} />
               </Field>
