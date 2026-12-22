@@ -125,11 +125,20 @@ export function estimateEm(text: string): number {
   return em
 }
 
-export interface NotificationStyle {
-  dark: boolean
+/**
+ * Smoked glass: the photo shows through blurred. It is darkened enough for white text over snow, and
+ * lifted by a little white so the card still stands out from a night photo.
+ */
+function glassCard(u: number): CSSProperties {
+  return {
+    backdropFilter: `blur(${18 * u}px) saturate(1.6) brightness(0.48)`,
+    backgroundColor: 'rgba(24,26,32,0.34)',
+    backgroundImage: 'linear-gradient(160deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.05) 100%)',
+    boxShadow: `inset 0 ${1.5 * u}px ${1.5 * u}px rgba(255,255,255,0.35), inset 0 ${-1.5 * u}px ${1.5 * u}px rgba(255,255,255,0.16), 0 ${8 * u}px ${32 * u}px rgba(0,0,0,0.22)`,
+  }
 }
 
-/** Lock-screen style card. Width and position are the caller's. */
+/** Lock-screen style card, in glass unless `dim`. Width and position are the caller's. */
 export function NotificationCard(props: {
   n: ActiveNotification
   u: number
@@ -139,9 +148,8 @@ export function NotificationCard(props: {
 }) {
   const { n, u, options } = props
   const high = n.priority === 'high'
-  const bg = props.dim ? 'rgba(20,16,12,0.92)' : 'rgba(18,20,24,0.78)'
   const fg = props.dim ? '#8f7a63' : '#ffffff'
-  const sub = props.dim ? '#6b5a49' : '#d4d7dd'
+  const sub = props.dim ? '#6b5a49' : '#f1f2f5'
   return (
     <div
       style={{
@@ -150,9 +158,9 @@ export function NotificationCard(props: {
         alignItems: 'center',
         gap: 22 * u,
         padding: `${24 * u}px ${30 * u}px`,
-        borderRadius: 30 * u,
-        backgroundColor: bg,
-        border: high ? `${Math.max(2, 3 * u)}px solid #ff6b5a` : `${Math.max(1, u)}px solid rgba(255,255,255,0.14)`,
+        borderRadius: 42 * u,
+        ...(props.dim ? { backgroundColor: 'rgba(20,16,12,0.92)' } : glassCard(u)),
+        border: high ? `${Math.max(2, 3 * u)}px solid #ff6b5a` : `${Math.max(1, u)}px solid rgba(255,255,255,${props.dim ? 0.14 : 0.2})`,
         ...font(options),
         ...props.style,
       }}
@@ -166,7 +174,7 @@ export function NotificationCard(props: {
             width: 76 * u,
             height: 76 * u,
             borderRadius: 18 * u,
-            backgroundColor: high ? '#ff6b5a' : '#3a3f4a',
+            backgroundColor: high ? '#ff6b5a' : props.dim ? '#3a3f4a' : 'rgba(255,255,255,0.2)',
             color: '#ffffff',
             fontSize: 34 * u,
             fontWeight: 700,

@@ -4,7 +4,9 @@ import pixelmatch from 'pixelmatch'
 import sharp from 'sharp'
 import type { RenderRequest, ThemeId } from '@cookieframe/shared'
 import { baseRequest, loadPhoto } from '../../test-fixtures/fixtures'
+import { composeFrame } from '@cookieframe/render'
 import { buildBubble } from '@cookieframe/render/bubble'
+import { luminanceOf } from '@cookieframe/render/tone'
 import { weatherKind } from '@cookieframe/themes'
 import { inspectFrame, renderFrame } from './index'
 
@@ -63,6 +65,24 @@ describe('theme snapshots (fixed photo and time)', () => {
       image: null,
     }
     await expectMatchesBaseline('lockscreen-notification-960x540', (await renderFrame(req)).jpeg)
+  })
+
+  test('the notification is frosted glass that keeps its text readable over a white photo', async () => {
+    /** Bare glass beside the text, a row of pixels of the card over a photo with these columns. */
+    const glassOver = async (name: string, column: (x: number) => number) => {
+      const [width, height] = [960, 540]
+      const req = baseRequest('classic', { width, height })
+      const pixels = new Uint8Array(width * height).map((_, i) => column(i % width))
+      const source = new Uint8Array(await sharp(pixels, { raw: { width, height, channels: 1 } }).png().toBuffer())
+      req.photo = { meta: { assetId: name, width, height, takenAt: null, city: '', country: '', description: '', faces: [] }, source, matte: null }
+      req.notification = { id: 'n', title: '門', message: '有訪客', priority: 'normal', devices: [], expiresAt: 0, image: null }
+      const { image } = await composeFrame(req)
+      return Array.from({ length: 80 }, (_, k) => [...image.data.subarray((350 * width + 560 + k) * 4, (350 * width + 560 + k) * 4 + 3)])
+    }
+    const striped = (await glassOver('stripes', (x) => (x % 16 < 8 ? 0 : 255))).map((p) => p[1]!)
+    expect(Math.max(...striped) - Math.min(...striped)).toBeLessThan(12)
+    const [glass] = await glassOver('white', () => 255)
+    expect((luminanceOf([241, 242, 245]) + 0.05) / (luminanceOf(glass!) + 0.05)).toBeGreaterThanOrEqual(4.5)
   })
 })
 
