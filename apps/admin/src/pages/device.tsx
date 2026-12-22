@@ -158,8 +158,8 @@ function Stage({ device, ratio, preview, depth, onShuffle }: { device: DeviceDto
   const glow = useSlotCanvas('stage')
   return (
     <div className="flex min-h-0 flex-1 flex-col [--stage:30svh] sm:[--stage:40svh] xl:[--stage:calc(100svh-17rem)]">
-      <div className="hidden flex-3 xl:block" />
-      <div className="pt-4 xl:pt-6">
+      <div className="hidden flex-1 xl:block" />
+      <div className="pt-4 xl:pt-3">
         <Bezel ratio={ratio} glow={preview.live ? <canvas ref={glow} /> : url && <img src={url} alt="" />} className="z-10 mx-auto" style={{ width: `min(94%, calc(var(--stage) * ${ratio.toFixed(4)}))`, ...frameTransition(device.id) }}>
           {url ? <img src={url} alt="" className="absolute inset-0 size-full object-cover" /> : <Skeleton className="absolute inset-0 rounded-none" />}
           <canvas ref={screen} role="img" aria-label="套用目前設定後的預覽" className={cn('absolute inset-0 size-full object-cover', !preview.live && 'invisible')} />
