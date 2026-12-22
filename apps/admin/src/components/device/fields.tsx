@@ -6,7 +6,7 @@ import { Field, FieldLabel } from '@/components/ui/field'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Slider } from '@/components/ui/slider'
 
-type SliderName = 'themeOptions.fontScale' | 'themeOptions.margin' | `calibration.${'temperature' | 'contrast' | 'saturation' | 'gamma' | 'jpegQuality'}`
+type SliderName = 'themeOptions.fontScale' | 'themeOptions.glassClarity' | 'themeOptions.margin' | `calibration.${'temperature' | 'contrast' | 'saturation' | 'gamma' | 'jpegQuality'}`
 
 export function SliderField({ name, label, min, max, step, format }: { name: SliderName; label: string; min: number; max: number; step: number; format: (v: number) => string }) {
   const { control } = useFormContext<Draft>()

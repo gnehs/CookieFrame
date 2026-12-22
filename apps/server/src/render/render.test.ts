@@ -7,7 +7,7 @@ import { baseRequest, loadPhoto } from '../../test-fixtures/fixtures'
 import { composeFrame } from '@cookieframe/render'
 import { buildBubble } from '@cookieframe/render/bubble'
 import { luminanceOf } from '@cookieframe/render/tone'
-import { weatherKind } from '@cookieframe/themes'
+import { NOTIFICATION_TEXT, weatherKind } from '@cookieframe/themes'
 import { inspectFrame, renderFrame } from './index'
 
 const BASELINES = join(import.meta.dir, '..', '..', 'test-fixtures', 'baselines')
@@ -66,23 +66,46 @@ describe('theme snapshots (fixed photo and time)', () => {
     }
     await expectMatchesBaseline('lockscreen-notification-960x540', (await renderFrame(req)).jpeg)
   })
+})
 
-  test('the notification is frosted glass that keeps its text readable over a white photo', async () => {
-    /** Bare glass beside the text, a row of pixels of the card over a photo with these columns. */
-    const glassOver = async (name: string, column: (x: number) => number) => {
-      const [width, height] = [960, 540]
-      const req = baseRequest('classic', { width, height })
-      const pixels = new Uint8Array(width * height).map((_, i) => column(i % width))
-      const source = new Uint8Array(await sharp(pixels, { raw: { width, height, channels: 1 } }).png().toBuffer())
-      req.photo = { meta: { assetId: name, width, height, takenAt: null, city: '', country: '', description: '', faces: [] }, source, matte: null }
-      req.notification = { id: 'n', title: '門', message: '有訪客', priority: 'normal', devices: [], expiresAt: 0, image: null }
-      const { image } = await composeFrame(req)
-      return Array.from({ length: 80 }, (_, k) => [...image.data.subarray((350 * width + 560 + k) * 4, (350 * width + 560 + k) * 4 + 3)])
+describe('notification card', () => {
+  const [width, height] = [960, 540]
+  const notification = { id: 'n', title: '門', message: '有訪客', priority: 'normal' as const, devices: [], expiresAt: 0, image: null }
+  /** A frame over a grey photo with these columns. */
+  const over = async (name: string, column: (x: number) => number, look: { glassClarity: number; card?: boolean }) => {
+    const req = baseRequest('classic', { width, height })
+    const pixels = new Uint8Array(width * height).map((_, i) => column(i % width))
+    const source = new Uint8Array(await sharp(pixels, { raw: { width, height, channels: 1 } }).png().toBuffer())
+    req.photo = { meta: { assetId: name, width, height, takenAt: null, city: '', country: '', description: '', faces: [] }, source, matte: null }
+    req.options = { ...req.options, glassClarity: look.glassClarity }
+    if (look.card !== false) req.notification = notification
+    const { data } = (await composeFrame(req)).image
+    return (x: number, y: number) => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)]
+  }
+  /** Bare glass, right of the text. */
+  const [bare, row] = [560, 350]
+
+  test('its text reads over a white photo, however clear the glass', async () => {
+    const message = luminanceOf([1, 3, 5].map((i) => Number.parseInt(NOTIFICATION_TEXT.message.slice(i, i + 2), 16)))
+    for (const glassClarity of [0, 0.5, 1]) {
+      const at = await over('white', () => 255, { glassClarity })
+      expect((message + 0.05) / (luminanceOf(at(bare, row)) + 0.05)).toBeGreaterThanOrEqual(4.5)
     }
-    const striped = (await glassOver('stripes', (x) => (x % 16 < 8 ? 0 : 255))).map((p) => p[1]!)
-    expect(Math.max(...striped) - Math.min(...striped)).toBeLessThan(12)
-    const [glass] = await glassOver('white', () => 255)
-    expect((luminanceOf([241, 242, 245]) + 0.05) / (luminanceOf(glass!) + 0.05)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  test('shows the photo sharp when clear and blurred when frosted', async () => {
+    const range = async (glassClarity: number) => {
+      const at = await over('stripes', (x) => (x % 16 < 8 ? 0 : 120), { glassClarity })
+      const line = Array.from({ length: 80 }, (_, k) => at(bare + k, row)[1]!)
+      return Math.max(...line) - Math.min(...line)
+    }
+    expect(await range(1)).toBeGreaterThan(60)
+    expect(await range(0)).toBeLessThan(6)
+  })
+
+  test('leaves the rest of the photo as it was', async () => {
+    const [on, off] = await Promise.all([true, false].map((card) => over('white', () => 255, { glassClarity: 0.5, card })))
+    for (const [x, y] of [[480, 100], [100, 300], [900, 420]] as const) expect(on!(x, y)).toEqual(off!(x, y))
   })
 })
 

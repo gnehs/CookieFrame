@@ -1,6 +1,7 @@
 import type { PixelSize } from '@cookieframe/shared'
-import { EdgeNotification, Layer, PhotoImg, font, unit, weatherText } from '../common'
+import { Layer, PhotoImg, font, unit, weatherText } from '../common'
 import { clockText, formatDate, photoCaption } from '../format'
+import { notificationAt } from '../notification'
 import type { Rect, Theme } from '../types'
 
 const SUBTITLE = '#f5efd6'
@@ -86,8 +87,11 @@ export const cinema: Theme = {
             {caption ? <div style={{ fontSize: Math.round(subSize * (line2 ? 0.75 : 1)), fontWeight: line2 ? 400 : 500 }}>{caption}</div> : null}
           </div>
         ) : null}
-        <EdgeNotification p={p} bottom={p.size.height - b.y - b.h + Math.round(24 * u)} />
       </Layer>
     )
+  },
+  notification: (p) => {
+    const b = band(p.size)
+    return notificationAt(p, 'bottom', p.size.height - b.y - b.h + Math.round(24 * unit(p.size, p.options)))
   },
 }

@@ -1,5 +1,4 @@
 import {
-  EdgeNotification,
   EmptyBackground,
   Layer,
   PhotoImg,
@@ -14,6 +13,7 @@ import {
   weatherText,
 } from '../common'
 import { clockText, formatDate, zonedParts } from '../format'
+import { notificationAt } from '../notification'
 import type { Theme, ThemeProps } from '../types'
 
 /** Masthead word: the photo's city, else country, else the year it was taken. */
@@ -149,8 +149,11 @@ export const cover: Theme = {
           {taken ? <div style={{ fontSize: Math.round(28 * g.u), fontWeight: 400, letterSpacing: 2 * g.u }}>{`攝於 ${taken}`}</div> : null}
           {weather ? <div style={{ fontSize: Math.round(28 * g.u), fontWeight: 400 }}>{weather}</div> : null}
         </div>
-        <EdgeNotification p={p} bottom={g.m + Math.round(220 * g.u)} />
       </Layer>
     )
+  },
+  notification: (p) => {
+    const g = geometry(p)
+    return notificationAt(p, 'bottom', g.m + Math.round(220 * g.u))
   },
 }

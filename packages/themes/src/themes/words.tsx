@@ -1,5 +1,6 @@
-import { EdgeNotification, EmptyBackground, Layer, PhotoImg, Scrim, font, fullRect, isDark, marginPx, rectStyle, shadow, textColor, unit, weatherText } from '../common'
+import { EmptyBackground, Layer, PhotoImg, Scrim, font, fullRect, isDark, marginPx, rectStyle, shadow, textColor, unit, weatherText } from '../common'
 import { formatDate, photoCaption, zonedParts } from '../format'
+import { notificationAt } from '../notification'
 import type { Emphasis, Rect, Theme, ThemeProps } from '../types'
 
 /** Every way of saying the time reads through this from the top left, row by row. */
@@ -139,8 +140,11 @@ export const words: Theme = {
             </div>
           ) : null,
         )}
-        <EdgeNotification p={p} {...(farEdge === 'top' ? { top: g.m + Math.round(70 * g.u) } : { bottom: g.m + Math.round(70 * g.u) })} />
       </Layer>
     )
+  },
+  notification: (p) => {
+    const g = geometry(p)
+    return notificationAt(p, g.edge === 'top' ? 'bottom' : 'top', g.m + Math.round(70 * g.u))
   },
 }

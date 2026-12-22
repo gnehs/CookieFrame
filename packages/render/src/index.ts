@@ -1,16 +1,17 @@
 import { platform } from '#platform'
 import { container, image } from 'takumi-js/helpers'
 import type { Layout, NormRect, PixelSize, RenderRequest } from '@cookieframe/shared'
-import { approvalScreen, identifyOverlay, infoOverlay, themes, type Rect, type RgbaImage, type Theme, type ThemeProps } from '@cookieframe/themes'
+import { approvalScreen, clarityOf, identifyOverlay, infoOverlay, NOTIFICATION_TEXT, notificationCard, notificationRadius, themes, type Rect, type RgbaImage, type Theme, type ThemeProps } from '@cookieframe/themes'
 import { bubbleInk, buildBubble, renderBubble, renderBubbleGlass } from './bubble'
 import { calibrate } from './calibrate'
+import { renderCard } from './card'
 import { designSize, growUp, pairTarget, roomAbove } from './geometry'
 import { renderGlass } from './glass'
 import { chooseCrop, computeLayout } from './layout'
 import { alphaOf, checkOcclusion, type OcclusionStats, type Segment } from './occlusion'
 import { buildPhotoCanvas, type PhotoCanvas } from './photo'
 import { themeProps } from './props'
-import { renderRgba, toLayer, type Layer } from './layer'
+import { heightsOf, renderRgba, toLayer, type Layer } from './layer'
 import { tonesFor } from './palette'
 import { measureEmphasis } from './tone'
 import { buildTube, fitHeight, tubeInk } from './tube'
@@ -199,6 +200,8 @@ function occlusion(
   return { reason: v.ok ? null : v.reason, stats: v.stats }
 }
 
+const rgbOf = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
+
 /** A clock the pipeline draws itself, between the text behind the subject and the subject. */
 interface DrawnClock {
   /** Its shape in its own colour, full canvas. */
@@ -210,11 +213,12 @@ interface DrawnClock {
 
 function drawnClock(theme: Theme, props: ThemeProps, base: Uint8Array, matte: Uint8Array | null): DrawnClock | null {
   const size = props.size
+  const clarity = clarityOf(props.options)
   const glass = theme.glassClock?.(props)
   if (glass) {
-    const tint = [1, 3, 5].map((i) => Number.parseInt(glass.color.slice(i, i + 2), 16)) as [number, number, number]
+    const tint = rgbOf(glass.color)
     const tube = buildTube(glass, fitHeight(glass, matte && { data: matte, w: size.width, h: size.height, scale: 1 }))
-    return { ink: solid(tubeInk(tube, size).ink, tint), overallMin: 0, draw: (o) => renderGlass({ ...o, tube, tint, size }) }
+    return { ink: solid(tubeInk(tube, size).ink, tint), overallMin: 0, draw: (o) => renderGlass({ ...o, tube, tint, size, clarity }) }
   }
   const spec = theme.bubbleClock?.(props)
   if (!spec) return null
@@ -222,7 +226,7 @@ function drawnClock(theme: Theme, props: ThemeProps, base: Uint8Array, matte: Ui
   // Colours come from where the widest time would stand, so they hold from minute to minute.
   const tones = tonesFor(base, size, buildBubble({ ...spec, text: '00:00' }).box, spec.color, spec.glass)
   const { ink, glyphs } = bubbleInk(bubble, size)
-  return { ink: solid(ink, tones.first), overallMin: 0, glyphs, draw: (o) => (spec.glass ? renderBubbleGlass : renderBubble)({ ...o, bubble, tones, size }) }
+  return { ink: solid(ink, tones.first), overallMin: 0, glyphs, draw: (o) => spec.glass ? renderBubbleGlass({ ...o, bubble, tones, size, clarity }) : renderBubble({ ...o, bubble, tones, size }) }
 }
 
 interface FramePlan {
@@ -327,9 +331,11 @@ export async function composeFrame(req: RenderRequest): Promise<ComposedFrame> {
   }
   const { theme, design, layout, canvas, base, props, clock, occlusion: verdict } = await planFrame(req)
   const occluded = verdict.reason === null
-  const [behind, front, info, identify] = await Promise.all([
+  const notice = props.notification ? theme.notification?.(props) : undefined
+  const [behind, front, card, info, identify] = await Promise.all([
     toLayer(theme.behind(props)),
     toLayer(theme.front(props)),
+    notice ? toLayer(notificationCard(props, notice)) : null,
     req.showInfo && req.photo ? toLayer(infoOverlay({ size: design, options: req.options, timeZone: req.timeZone, meta: req.photo.meta, clockEdge: layout?.clockAnchor.startsWith('bottom') ? 'bottom' : 'top' })) : null,
     req.identify ? toLayer(identifyOverlay(design, req.identify.name)) : null,
   ])
@@ -357,13 +363,29 @@ export async function composeFrame(req: RenderRequest): Promise<ComposedFrame> {
   const icon = theme.weatherIcon?.(props)
   if (icon) {
     const o = { icon, size: design, emphasis: props.emphasis.front }
-    const drawn = icon.glass ? renderGlassIcon({ ...o, backdrop: await renderRgba(stackOf(design, children, [behind, front]), design) }) : renderFlatIcon(o)
+    const drawn = icon.glass ? renderGlassIcon({ ...o, clarity: clarityOf(props.options), backdrop: await renderRgba(stackOf(design, children, [behind, front]), design) }) : renderFlatIcon(o)
     place(drawn.image, drawn.box)
+  }
+  if (notice && card) {
+    if (!notice.dim) {
+      const [h = 0] = await heightsOf(card, design)
+      const rect: Rect = { x: notice.x, y: notice.edge === 'top' ? notice.offset : design.height - notice.offset - h, w: notice.w, h }
+      const glass = renderCard({
+        backdrop: await renderRgba(stackOf(design, children, [behind, front]), design),
+        size: design,
+        rect,
+        radius: Math.min(notificationRadius(props), h / 2),
+        text: rgbOf(NOTIFICATION_TEXT.message),
+        clarity: clarityOf(props.options),
+      })
+      place(glass.image, glass.box)
+    }
+    children.push(fill(card.node, design))
   }
   if (info) children.push(fill(info.node, design))
   if (identify) children.push(fill(identify.node, design))
 
-  const stack = stackOf(design, children, [behind, front, info, identify])
+  const stack = stackOf(design, children, [behind, front, card, info, identify])
   return { image: finish(req, design, await renderRgba(stack, design)), layout, occlusionRejectReason: verdict.reason }
 }
 

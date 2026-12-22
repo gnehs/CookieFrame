@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from 'react'
-import type { ActiveNotification, PixelSize, ThemeOptions } from '@cookieframe/shared'
+import type { PixelSize, ThemeOptions } from '@cookieframe/shared'
 import type { Emphasis, Rect, RgbaImage, ThemeProps, WeatherIcon, WeatherKind } from './types'
 
 /** Type unit: 1/1000 of the canvas short side, times the user's font scale. */
@@ -123,109 +123,6 @@ export function estimateEm(text: string): number {
     em += c >= 0x2e80 || (c >= 0xff00 && c <= 0xffef) ? 1 : 0.6
   }
   return em
-}
-
-/**
- * Smoked glass: the photo shows through blurred. It is darkened enough for white text over snow, and
- * lifted by a little white so the card still stands out from a night photo.
- */
-function glassCard(u: number): CSSProperties {
-  return {
-    backdropFilter: `blur(${18 * u}px) saturate(1.6) brightness(0.48)`,
-    backgroundColor: 'rgba(24,26,32,0.34)',
-    backgroundImage: 'linear-gradient(160deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.05) 100%)',
-    boxShadow: `inset 0 ${1.5 * u}px ${1.5 * u}px rgba(255,255,255,0.35), inset 0 ${-1.5 * u}px ${1.5 * u}px rgba(255,255,255,0.16), 0 ${8 * u}px ${32 * u}px rgba(0,0,0,0.22)`,
-  }
-}
-
-/** Lock-screen style card, in glass unless `dim`. Width and position are the caller's. */
-export function NotificationCard(props: {
-  n: ActiveNotification
-  u: number
-  options: ThemeOptions
-  style: CSSProperties
-  dim?: boolean
-}) {
-  const { n, u, options } = props
-  const high = n.priority === 'high'
-  const fg = props.dim ? '#8f7a63' : '#ffffff'
-  const sub = props.dim ? '#6b5a49' : '#f1f2f5'
-  return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 22 * u,
-        padding: `${24 * u}px ${30 * u}px`,
-        borderRadius: 42 * u,
-        ...(props.dim ? { backgroundColor: 'rgba(20,16,12,0.92)' } : glassCard(u)),
-        border: high ? `${Math.max(2, 3 * u)}px solid #ff6b5a` : `${Math.max(1, u)}px solid rgba(255,255,255,${props.dim ? 0.14 : 0.2})`,
-        ...font(options),
-        ...props.style,
-      }}
-    >
-      {n.icon ? (
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: 76 * u,
-            height: 76 * u,
-            borderRadius: 18 * u,
-            backgroundColor: high ? '#ff6b5a' : props.dim ? '#3a3f4a' : 'rgba(255,255,255,0.2)',
-            color: '#ffffff',
-            fontSize: 34 * u,
-            fontWeight: 700,
-            flexShrink: 0,
-          }}
-        >
-          {[...n.icon].slice(0, 2).join('')}
-        </div>
-      ) : null}
-      <div style={{ display: 'flex', flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 6 * u }}>
-        <div style={{ fontSize: 36 * u, fontWeight: 700, color: fg, lineHeight: 1.3 }}>{n.title}</div>
-        {n.message ? (
-          <div style={{ fontSize: 30 * u, fontWeight: 400, color: sub, lineHeight: 1.4, lineClamp: 3 } as CSSProperties}>
-            {n.message}
-          </div>
-        ) : null}
-      </div>
-      {n.image ? (
-        <img
-          src={n.image as unknown as string}
-          style={{ width: 120 * u, height: 120 * u, borderRadius: 16 * u, objectFit: 'cover', flexShrink: 0 }}
-        />
-      ) : null}
-    </div>
-  )
-}
-
-/**
- * Centred notification at a distance from the bottom or top edge, shared by the photo themes. `within`
- * keeps it over one part of the canvas; the distance is still from the canvas edge.
- */
-export function EdgeNotification(props: { p: ThemeProps; dim?: boolean; within?: Rect } & ({ bottom: number } | { top: number })) {
-  const { p } = props
-  if (!p.notification) return null
-  const u = unit(p.size, p.options)
-  const landscape = p.size.width >= p.size.height
-  const area = props.within ?? fullRect(p.size)
-  const width = landscape ? Math.min(area.w * (props.within ? 0.88 : 0.46), 1100 * u) : area.w * 0.88
-  return (
-    <div
-      style={{
-        position: 'absolute',
-        left: Math.round(area.x + (area.w - width) / 2),
-        ...('top' in props ? { top: props.top } : { bottom: props.bottom }),
-        width,
-        display: 'flex',
-      }}
-    >
-      <NotificationCard n={p.notification} u={u} options={p.options} style={{ width }} dim={props.dim} />
-    </div>
-  )
 }
 
 /** OpenWeatherMap icon ids, without their day or night letter. */

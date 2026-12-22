@@ -79,6 +79,10 @@ export const platform: Platform = {
       .blur(sigma)
       .raw()
       .toBuffer(),
+  async heights(node, css, size) {
+    const r = await getRenderer()
+    return (await r.measure(node, { width: size.width, height: size.height, css, lang: 'zh-TW' })).children.map((c) => c.height)
+  },
   async draw(node, css, size) {
     const r = await getRenderer()
     const buf = await r.render(node, { width: size.width, height: size.height, format: 'raw', css, lang: 'zh-TW' })

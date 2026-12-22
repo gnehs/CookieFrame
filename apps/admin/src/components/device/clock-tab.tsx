@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useController, useFormContext, useWatch } from 'react-hook-form'
 import { formatDate } from '../../../../../packages/themes/src/format'
 import type { ThemeId } from '@cookieframe/shared'
+import { themes as THEMES } from '@cookieframe/themes'
 import type { Draft } from '@/components/device/draft'
 import { SliderField, SwitchField } from '@/components/device/fields'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
@@ -23,6 +24,7 @@ export function ClockTab({ themes }: { themes: ThemeId[] }) {
           <StyleChoice name="weatherStyle" label="天氣圖示" options={{ glass: '玻璃', flat: '平面' }} />
         </>
       )}
+      <GlassClarity themes={themes} />
       <SliderField name="themeOptions.fontScale" label="文字大小" min={0.5} max={2} step={0.05} format={(v) => `${Math.round(v * 100)}%`} />
       <SliderField name="themeOptions.margin" label="與畫面邊緣的距離" min={0} max={0.2} step={0.005} format={(v) => `${+(v * 100).toFixed(1)}%`} />
       <ClockColor themes={themes} />
@@ -54,6 +56,25 @@ function StyleChoice<K extends 'clockStyle' | 'weatherStyle'>({ name, label, opt
         ))}
       </ToggleGroup>
     </Field>
+  )
+}
+
+const clarityText = (v: number) => (v === 0 ? '霧面' : v === 1 ? '純透明' : `${Math.round(v * 100)}%`)
+
+/** One setting for everything drawn as glass. Most themes only have the notification card. */
+function GlassClarity({ themes }: { themes: ThemeId[] }) {
+  const { control } = useFormContext<Draft>()
+  const [clock, weather, show] = useWatch({ control, name: ['themeOptions.clockStyle', 'themeOptions.weatherStyle', 'themeOptions.show'] })
+  if (!themes.some((t) => THEMES[t].notification && t !== 'night')) return null
+  const drawn = themes.includes('lockscreen') || themes.includes('bubble')
+  const parts = [drawn && show.clock && clock === 'glass' && '時鐘', drawn && show.weather && weather === 'glass' && '天氣圖示', '通知卡'].filter(Boolean)
+  return (
+    <div className="flex flex-col gap-2">
+      <SliderField name="themeOptions.glassClarity" label="玻璃通透度" min={0} max={1} step={0.05} format={clarityText} />
+      <p className="text-sm text-muted-foreground">
+        {parts.length > 1 ? `${parts.slice(0, -1).join('、')}和通知卡共用。` : '目前只有通知卡是玻璃，預覽不會改變。到「通知」頁傳送測試通知，就能在相框上看到。'}
+      </p>
+    </div>
   )
 }
 

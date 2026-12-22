@@ -1,6 +1,7 @@
 import type { PixelSize, ThemeOptions } from '@cookieframe/shared'
-import { EdgeNotification, Layer, PhotoImg, font, rectStyle, unit, weatherText } from '../common'
+import { Layer, PhotoImg, font, rectStyle, unit, weatherText } from '../common'
 import { clockText, formatDate, photoCaption } from '../format'
+import { notificationAt } from '../notification'
 import type { Rect, Theme } from '../types'
 
 const MAT = '#f1eee8'
@@ -93,8 +94,8 @@ export const gallery: Theme = {
             <div style={{ fontSize: Math.round(26 * u), color: MUTED }}>{[date, weather].filter(Boolean).join('  ')}</div>
           ) : null}
         </div>
-        <EdgeNotification p={p} bottom={Math.round(p.size.height * 0.2)} />
       </Layer>
     )
   },
+  notification: (p) => notificationAt(p, 'bottom', Math.round(p.size.height * 0.2)),
 }

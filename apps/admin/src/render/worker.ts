@@ -31,9 +31,9 @@ function shrink({ width, height }: PixelSize, edge: number): PixelSize {
   return { width: Math.max(2, Math.round(width * k)), height: Math.max(2, Math.round(height * k)) }
 }
 
-/** Colour and calibration do not move anything, so they reuse the layout. */
+/** Colour, glass and calibration do not move anything, so they reuse the layout. */
 function layoutKey(look: Look): string {
-  const { color: _, ...shape } = look.options
+  const { color: _c, glassClarity: _g, ...shape } = look.options
   return JSON.stringify([look.theme, shape, look.rotation, look.size])
 }
 

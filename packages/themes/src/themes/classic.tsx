@@ -1,5 +1,4 @@
 import {
-  EdgeNotification,
   EmptyBackground,
   Layer,
   PhotoImg,
@@ -13,6 +12,7 @@ import {
   weatherText,
 } from '../common'
 import { clockText, formatDate, photoCaption } from '../format'
+import { notificationAt } from '../notification'
 import type { Theme, ThemeProps } from '../types'
 
 /** A photo's description and caption, or null when it has neither to show. */
@@ -104,8 +104,12 @@ export const classic: Theme = {
             {rightInfo}
           </div>
         ) : null}
-        <EdgeNotification p={p} bottom={landscape ? m + Math.round((leftInfo ? 380 : 260) * u) : m + Math.round(360 * u)} />
       </Layer>
     )
+  },
+  notification: (p) => {
+    // Clear of the clock, and of the photo's details where those stand above or below it.
+    const above = p.size.width < p.size.height ? 360 : p.pairedMeta && photoInfo(p, p.meta) ? 380 : 260
+    return notificationAt(p, 'bottom', marginPx(p.size, p.options) + Math.round(above * unit(p.size, p.options)))
   },
 }

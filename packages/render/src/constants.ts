@@ -162,6 +162,41 @@ export const GLASS = {
   shadow: { none: 0.04, soft: 0.1, strong: 0.16 },
 } as const
 
+/**
+ * The notification card. Lengths are shares of its corner radius. `clear`, `middle` and `frosted` are the
+ * looks at the ends and the middle of the clarity setting.
+ */
+export const CARD_GLASS = {
+  /** Bevel along the edge that bends the photo, and how far inwards it looks. */
+  bevel: 0.62,
+  bend: 1.1,
+  rim: 0.032,
+  /** Rim brightness all round, and what the corners facing the light and away from it add. */
+  rimFlat: 0.2,
+  rimLit: 0.6,
+  shadowBlur: 0.45,
+  shadow: 0.26,
+  outline: 0.16,
+  /** Grey mixed into the photo, and by how much. */
+  tint: [40, 41, 46],
+  clear: { blur: 0, mix: 0, saturate: 1.15, veil: 0.07 },
+  middle: { blur: 0.32, mix: 0.3, saturate: 1.5, veil: 0.05 },
+  frosted: { blur: 0.75, mix: 0.62, saturate: 1.5, veil: 0.03 },
+  /** The photo is darkened until the message has this contrast on all but its brightest few per cent. */
+  contrast: 4.5,
+  bright: 0.96,
+} as const
+
+/** What the ends of the clarity setting do to any glass; its own numbers are the middle. */
+export const CLARITY = {
+  /** Share of its tint that fully transparent glass keeps in the middle; the edge keeps all of it, to be seen by. */
+  clearMilk: 0.15,
+  /** Least tint of matt glass, how far that may grow over a bright photo, and its blur in shares of the thickness. */
+  frostedMilk: 0.52,
+  frostedMilkMax: 0.72,
+  frostedBlur: 0.45,
+} as const
+
 /** Shape and material of the bubble clock. Lengths are shares of its height. */
 export const BUBBLE = {
   pen: 0.215,

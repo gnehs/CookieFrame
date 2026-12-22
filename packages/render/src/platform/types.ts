@@ -22,6 +22,8 @@ export interface Platform {
   blurAlpha(alpha: Uint8Array, size: PixelSize, sigma: number): Promise<Uint8Array>
   /** Blurs straight-alpha RGBA weighted by its alpha. */
   blurRgba(rgba: Uint8Array, size: PixelSize, sigma: number): Promise<Uint8Array>
+  /** Heights of the nodes directly inside a tree's root, once laid out. */
+  heights(node: TakumiNode, css: string[], size: PixelSize): Promise<number[]>
   /** Straight-alpha RGBA of a node tree. */
   draw(node: TakumiNode, css: string[], size: PixelSize): Promise<Uint8Array>
 }

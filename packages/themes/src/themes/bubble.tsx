@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react'
-import { EdgeNotification, EmptyBackground, Layer, PhotoImg, Scrim, WeatherWords, estimateEm, font, fullRect, marginPx, shadow, unit, weatherCorner, weatherText } from '../common'
+import { EmptyBackground, Layer, PhotoImg, Scrim, WeatherWords, estimateEm, font, fullRect, marginPx, shadow, unit, weatherCorner, weatherText } from '../common'
 import { clockText, formatDate, photoCaption } from '../format'
+import { notificationAt } from '../notification'
 import type { Theme, ThemeProps } from '../types'
 
 function geometry(p: ThemeProps) {
@@ -23,6 +24,12 @@ function words(p: ThemeProps) {
   const left = Math.max(estimateEm(line) * 44, estimateEm(first) * 28) * g.u
   const weather = weatherCorner(p, g.farEdge, { left, below: second !== '' })
   return { first, second, weather, line: weather ? line : [line, weatherText(p)].filter(Boolean).join('  ') }
+}
+
+/** How far the words reach from the edge they stand at. */
+function reachOf(p: ThemeProps): number {
+  const { u, m } = geometry(p)
+  return Math.max(m + Math.round(120 * u), (words(p).weather?.reach ?? 0) + Math.round(16 * u))
 }
 
 /** Fat overlapping digits in the photo's own colours, tucked into the corner where they hide least. */
@@ -67,8 +74,7 @@ export const bubble: Theme = {
     const other = side === 'left' ? 'right' : 'left'
     const own = p.pairedMeta && side === 'right' ? second : first
     const across = p.pairedMeta ? (side === 'right' ? first : second) : ''
-    const reach = Math.max(g.m + Math.round(120 * g.u), (weather?.reach ?? 0) + Math.round(16 * g.u))
-    const band = reach + Math.round(50 * g.u)
+    const band = reachOf(p) + Math.round(50 * g.u)
     return (
       <Layer size={p.size}>
         {line || own || weather ? <Scrim rect={{ x: 0, y: g.farEdge === 'top' ? 0 : p.size.height - band, w: p.size.width, h: band }} emphasis={p.emphasis.front} from={g.farEdge} /> : null}
@@ -80,8 +86,8 @@ export const bubble: Theme = {
         ) : null}
         {across ? <div style={{ position: 'absolute', [other]: g.m, [g.farEdge]: g.m, ...text, ...small }}>{across}</div> : null}
         {weather ? <WeatherWords p={p} corner={weather} edge={g.farEdge} style={text} /> : null}
-        <EdgeNotification p={p} {...(g.farEdge === 'top' ? { top: reach } : { bottom: reach })} />
       </Layer>
     )
   },
+  notification: (p) => notificationAt(p, geometry(p).farEdge, reachOf(p)),
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import type { GlassClock } from '@cookieframe/themes'
+import { clarityOf, type GlassClock } from '@cookieframe/themes'
 import { renderGlass } from '@cookieframe/render/glass'
 import { buildTube, fitHeight, tubeInk } from '@cookieframe/render/tube'
 
@@ -28,8 +28,8 @@ const zero = tube.cells[1]!
 const middle = Math.round(zero.x + tube.half)
 const row = Math.round(zero.y + 150)
 
-function render(backdrop: Uint8Array, inFront: Uint8Array | null = null) {
-  const g = renderGlass({ backdrop, tube, tint: [255, 255, 255], size, inFront, emphasis: 'none' })
+function render(backdrop: Uint8Array, inFront: Uint8Array | null = null, glassClarity = 0.5) {
+  const g = renderGlass({ backdrop, tube, tint: [255, 255, 255], size, inFront, emphasis: 'none', clarity: clarityOf({ glassClarity }) })
   return (x: number, y: number) => {
     const o = ((y - g.box.y) * g.box.w + x - g.box.x) * 4
     return [...g.image.data.subarray(o, o + 4)] as [number, number, number, number]
@@ -56,6 +56,13 @@ describe('glass clock material', () => {
     expect(mr).toBeGreaterThan(mb)
     const [er, , eb] = at(Math.round(zero.x) + 1, row)
     expect(eb).toBeGreaterThan(er)
+  })
+
+  test('frosted glass covers more of the photo, clear glass almost none in the middle', () => {
+    const middleOf = (clarity: number) => render(paint(() => [60, 60, 60]), null, clarity)(middle, row)[0]
+    expect(middleOf(1)).toBeLessThan(72)
+    expect(middleOf(0.5)).toBeGreaterThan(middleOf(1) + 15)
+    expect(middleOf(0)).toBeGreaterThan(middleOf(0.5) + 30)
   })
 
   test('a subject in front of the glass is not refracted into it', () => {

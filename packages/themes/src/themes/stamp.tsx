@@ -1,7 +1,8 @@
 import type { CSSProperties } from 'react'
 import type { PixelSize, ThemeOptions } from '@cookieframe/shared'
-import { EdgeNotification, Layer, PhotoImg, estimateEm, font, marginPx, photoBox, rectStyle, unit, weatherText } from '../common'
+import { Layer, PhotoImg, estimateEm, font, marginPx, photoBox, rectStyle, unit, weatherText } from '../common'
 import { clockText, formatDate, zonedParts } from '../format'
+import { notificationAt } from '../notification'
 import type { Rect, Theme, ThemeProps } from '../types'
 
 const ENVELOPE = '#efe5cf'
@@ -237,8 +238,12 @@ export const stamp: Theme = {
             </div>
           ))}
         </div>
-        <EdgeNotification p={p} within={pic} bottom={p.size.height - pic.y - pic.h + Math.round(24 * u)} />
       </Layer>
     )
+  },
+  notification: (p) => {
+    const d = desk(p.size, p.options)
+    const pic = picture(p, d)
+    return notificationAt(p, 'bottom', p.size.height - pic.y - pic.h + Math.round(24 * d.u), pic)
   },
 }

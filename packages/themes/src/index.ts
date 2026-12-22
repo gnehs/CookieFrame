@@ -13,13 +13,15 @@ import { stamp } from './themes/stamp'
 import { words } from './themes/words'
 import type { Theme } from './types'
 
-export type { BubbleClock, Emphasis, GlassClock, Rect, RgbaImage, Theme, ThemeNode, ThemeProps, WeatherIcon, WeatherKind } from './types'
+export type { BubbleClock, Emphasis, GlassClock, NotificationPlace, Rect, RgbaImage, Theme, ThemeNode, ThemeProps, WeatherIcon, WeatherKind } from './types'
 export { festival, lunarDay, solarTerm, type Day } from './almanac'
 export { approvalScreen } from './approval'
 export { identifyOverlay } from './identify'
 export { infoLines, infoOverlay } from './info'
 export { weatherKind } from './common'
+export { NOTIFICATION_TEXT, notificationCard, notificationRadius } from './notification'
 export { LETTERS, litCells } from './themes/words'
 export { clockText, formatDate, zonedParts } from './format'
 
 export const themes: Record<ThemeId, Theme> = { classic, lockscreen, cover, gallery, agenda, cinema, bubble, words, calendar, stamp, desktop, night }
+export { clarityOf, type Clarity } from './glass'

@@ -18,3 +18,6 @@ export async function toLayer(el: ThemeNode): Promise<Layer | null> {
 
 /** Renders a node tree to straight-alpha RGBA, `width * height * 4` bytes. */
 export const renderRgba = (layer: Layer, size: PixelSize): Promise<Uint8Array> => platform.draw(layer.node, layer.css, size)
+
+/** Heights of the nodes directly inside the layer's root. */
+export const heightsOf = (layer: Layer, size: PixelSize): Promise<number[]> => platform.heights(layer.node, layer.css, size)

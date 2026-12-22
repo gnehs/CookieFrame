@@ -105,6 +105,17 @@ export interface WeatherIcon {
   rect: Rect
 }
 
+/** Where a notification's card goes; its height follows its text. */
+export interface NotificationPlace {
+  x: number
+  w: number
+  /** The edge of the canvas that `offset` counts from. */
+  edge: 'top' | 'bottom'
+  offset: number
+  /** Dark and opaque instead of glass. */
+  dim?: boolean
+}
+
 export type ThemeNode = ReactElement | null
 
 export interface Theme {
@@ -139,6 +150,11 @@ export interface Theme {
   bubbleClock?(p: ThemeProps): BubbleClock | null
   /** Where the weather symbol goes; null, or absent, when the weather is only text or not shown. */
   weatherIcon?(p: ThemeProps): WeatherIcon | null
-  /** Text always above the subject (date, info, notification). Transparent elsewhere. */
+  /** Text always above the subject (date, info). Transparent elsewhere. */
   front(p: ThemeProps): ThemeNode
+  /**
+   * Where a notification goes, over everything else; the pipeline draws it. Absent when the theme
+   * draws notifications of its own in `front`.
+   */
+  notification?(p: ThemeProps): NotificationPlace
 }

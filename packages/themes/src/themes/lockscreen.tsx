@@ -1,6 +1,5 @@
 import type { CSSProperties } from 'react'
 import {
-  EdgeNotification,
   EmptyBackground,
   Layer,
   PhotoImg,
@@ -17,6 +16,7 @@ import {
   weatherText,
 } from '../common'
 import { clockText, formatDate, photoCaption } from '../format'
+import { notificationAt } from '../notification'
 import type { Emphasis, Theme, ThemeProps } from '../types'
 
 function maxEmphasis(a: Emphasis, b: Emphasis): Emphasis {
@@ -133,7 +133,6 @@ export const lockscreen: Theme = {
       .filter(Boolean)
       .join('  ')
     const fg = textColor(p.options)
-    const farInset = Math.max(g.m + Math.round(70 * g.u), (weather?.reach ?? 0) + Math.round(16 * g.u))
     return (
       <Layer size={p.size}>
         {top ? (
@@ -172,8 +171,12 @@ export const lockscreen: Theme = {
           ) : null,
         )}
         {weather ? <WeatherWords p={p} corner={weather} edge={g.farEdge} style={{ ...font(p.options), color: fg, textShadow: shadow(p.emphasis.front, 1.5 * g.u) }} /> : null}
-        <EdgeNotification p={p} {...(g.farEdge === 'top' ? { top: farInset } : { bottom: farInset })} />
       </Layer>
     )
+  },
+  notification: (p) => {
+    const g = geometry(p)
+    const reach = farCorners(p).weather?.reach ?? 0
+    return notificationAt(p, g.farEdge, Math.max(g.m + Math.round(70 * g.u), reach + Math.round(16 * g.u)))
   },
 }

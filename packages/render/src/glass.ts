@@ -1,7 +1,7 @@
 import type { PixelSize } from '@cookieframe/shared'
-import type { Emphasis, Rect, RgbaImage } from '@cookieframe/themes'
+import type { Clarity, Emphasis, Rect, RgbaImage } from '@cookieframe/themes'
 import { blur } from './blur'
-import { GLASS } from './constants'
+import { CLARITY, GLASS } from './constants'
 import { luminanceOf } from './tone'
 import { tubeField, type Tube, type TubeField } from './tube'
 
@@ -42,7 +42,7 @@ function inpaint(planes: Float32Array[], covered: Float32Array, w: number, h: nu
   return fill(planes, weight, w, h)
 }
 
-function bilinear(p: Float32Array, w: number, h: number, x: number, y: number): number {
+export function bilinear(p: Float32Array, w: number, h: number, x: number, y: number): number {
   const cx = Math.max(0, Math.min(w - 1.001, x))
   const cy = Math.max(0, Math.min(h - 1.001, y))
   const x0 = cx | 0
@@ -65,6 +65,21 @@ export interface Glass {
   bendZone: number
   bendReach: number
   rim: number
+}
+
+/** This glass, and the blur behind it in px, once made more transparent or more matt. */
+export function atClarity(glass: Glass, { clear, frosted }: Clarity, thick: number, frost = 0): { glass: Glass; frost: number } {
+  const mix = (from: number, to: number, t: number) => from + (to - from) * t
+  const milk = mix(glass.milk * mix(1, CLARITY.clearMilk, clear), Math.max(glass.milk, CLARITY.frostedMilk), frosted)
+  return {
+    glass: {
+      ...glass,
+      milk,
+      milkEdge: Math.max(glass.milkEdge, milk),
+      milkMax: mix(mix(glass.milkMax, milk, clear), Math.max(glass.milkMax, CLARITY.frostedMilkMax), frosted),
+    },
+    frost: mix(frost * (1 - clear), Math.max(frost, thick * CLARITY.frostedBlur), frosted),
+  }
 }
 
 /** Tint needed over the photo for the tube to stand out, whatever the photo's brightness. */
@@ -201,6 +216,7 @@ export interface GlassInput {
   /** Matte of a subject standing in front of the glass, full canvas; null when nothing does. */
   inFront: Uint8Array | null
   emphasis: Emphasis
+  clarity: Clarity
 }
 
 /**
@@ -215,7 +231,9 @@ export function renderGlass(input: GlassInput): { image: RgbaImage; box: Rect } 
   const field = tubeField(tube, size, reach)
   const { box, depth } = field
   const { w, h } = box
-  const face = pane(planesBehind(backdrop, input.inFront, size, box, thick), field, tint, thick, GLASS)
+  const { glass, frost } = atClarity(GLASS, input.clarity, thick)
+  const behind = planesBehind(backdrop, input.inFront, size, box, thick)
+  const face = pane(frost ? behind.map((p) => blur(p, w, h, frost)) : behind, field, tint, thick, glass)
   const rim = Math.max(GLASS.rimMinPx, thick * GLASS.rim)
   const outline = GLASS.outline[input.emphasis]
   const shadow = GLASS.shadow[input.emphasis]

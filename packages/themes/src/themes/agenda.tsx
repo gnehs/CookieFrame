@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import type { PixelSize } from '@cookieframe/shared'
-import { Layer, NotificationCard, PhotoImg, font, rectStyle, unit, weatherText } from '../common'
+import { Layer, PhotoImg, font, rectStyle, unit, weatherText } from '../common'
 import { clockText, formatDate, formatEventTime } from '../format'
 import type { Rect, Theme, ThemeProps } from '../types'
 
@@ -104,12 +104,12 @@ export const agenda: Theme = {
             <Events p={p} u={u} />
           </div>
         </div>
-        {p.notification ? (
-          <div style={{ position: 'absolute', left: Math.round(32 * u), right: panel.x > 0 ? p.size.width - panel.x + Math.round(32 * u) : Math.round(32 * u), top: Math.round(32 * u), display: 'flex' }}>
-            <NotificationCard n={p.notification} u={u} options={p.options} style={{ flexGrow: 1 }} />
-          </div>
-        ) : null}
       </Layer>
     )
+  },
+  notification: (p) => {
+    const { panel } = split(p.size)
+    const gap = Math.round(32 * unit(p.size, p.options))
+    return { x: gap, w: (panel.x > 0 ? panel.x : p.size.width) - 2 * gap, edge: 'top', offset: gap }
   },
 }

@@ -111,6 +111,10 @@ export const platform: Platform = {
     }
     return out
   },
+  async heights(node, css, size) {
+    const r = await renderer.promise
+    return (await r.measure(node, { width: size.width, height: size.height, css, lang: 'zh-TW' })).children.map((c) => c.height)
+  },
   async draw(node, css, size) {
     const r = await renderer.promise
     return r.render(node, { width: size.width, height: size.height, format: 'raw', css, lang: 'zh-TW' })

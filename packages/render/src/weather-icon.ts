@@ -1,8 +1,8 @@
 import type { PixelSize } from '@cookieframe/shared'
-import type { Emphasis, Rect, RgbaImage, WeatherIcon, WeatherKind } from '@cookieframe/themes'
+import type { Clarity, Emphasis, Rect, RgbaImage, WeatherIcon, WeatherKind } from '@cookieframe/themes'
 import { blur } from './blur'
 import { WEATHER_ICON as K } from './constants'
-import { cover, planesBehind, renderPanes } from './glass'
+import { atClarity, cover, planesBehind, renderPanes } from './glass'
 import type { TubeField } from './tube'
 
 /**
@@ -143,14 +143,15 @@ function boxOf({ icon: { rect }, size }: Drawing): Rect {
 }
 
 /** Draws the symbol in glass over `backdrop`, the opaque RGBA of the whole canvas. */
-export function renderGlassIcon(o: Drawing & { backdrop: Uint8Array }): { image: RgbaImage; box: Rect } {
+export function renderGlassIcon(o: Drawing & { backdrop: Uint8Array; clarity: Clarity }): { image: RgbaImage; box: Rect } {
   const { rect, kind } = o.icon
   const box = boxOf(o)
   return renderPanes({
     seen: planesBehind(o.backdrop, null, o.size, box, 0),
     panes: SYMBOLS[kind].map(([material, shape]) => {
-      const { tint, thick, frost, glass } = K.materials[material]
-      return { field: field(shape, rect, box), tint: [...tint], thick: thick * rect.h, glass, frost: frost * rect.h }
+      const m = K.materials[material]
+      const thick = m.thick * rect.h
+      return { field: field(shape, rect, box), tint: [...m.tint], thick, ...atClarity(m.glass, o.clarity, thick, m.frost * rect.h) }
     }),
     line: Math.max(1, rect.h * K.outlineWidth),
     between: K.between,

@@ -1,8 +1,8 @@
 import type { PixelSize } from '@cookieframe/shared'
-import type { BubbleClock, Emphasis, Rect, RgbaImage } from '@cookieframe/themes'
+import type { Clarity, BubbleClock, Emphasis, Rect, RgbaImage } from '@cookieframe/themes'
 import { blur } from './blur'
 import { BUBBLE as B, BUBBLE_GLASS as G } from './constants'
-import { cover, planesBehind, renderPanes, type Pane } from './glass'
+import { atClarity, cover, planesBehind, renderPanes, type Pane } from './glass'
 import type { Tones } from './palette'
 import { tubeField, type Tube } from './tube'
 
@@ -244,13 +244,14 @@ export function renderBubble({ backdrop, bubble, tones, size, emphasis }: Bubble
  * The same clock in coloured glass. Each layer is a pane over the one before it, so where digits
  * overlap the front one bends the edge of the digit behind.
  */
-export function renderBubbleGlass({ backdrop, bubble, tones, size, emphasis, inFront }: BubbleInput & { inFront: Uint8Array | null }): { image: RgbaImage; box: Rect } {
+export function renderBubbleGlass({ backdrop, bubble, tones, size, emphasis, inFront, clarity }: BubbleInput & { inFront: Uint8Array | null; clarity: Clarity }): { image: RgbaImage; box: Rect } {
   const tall = bubble.box.h
   const thick = bubble.layers[0].half * 2
   const reach = Math.ceil(tall * B.shadowBlur * 3)
   const kind = tones.clear ? G.clear : G.digits
-  const digits = bubble.layers.map((t, k): Pane => ({ field: tubeField(t, size, reach), tint: k === 0 ? tones.first : tones.second, thick, glass: kind }))
-  const dots: Pane = { field: tubeField(bubble.dots, size, reach), tint: [255, 255, 255], thick: bubble.dots.half * 2, glass: G.dots, frost: tall * B.frost }
+  const dot = bubble.dots.half * 2
+  const digits = bubble.layers.map((t, k): Pane => ({ field: tubeField(t, size, reach), tint: k === 0 ? tones.first : tones.second, thick, ...atClarity(kind, clarity, thick) }))
+  const dots: Pane = { field: tubeField(bubble.dots, size, reach), tint: [255, 255, 255], thick: dot, ...atClarity(G.dots, clarity, dot, tall * B.frost) }
   return renderPanes({
     seen: planesBehind(backdrop, inFront, size, digits[0]!.field.box, thick),
     panes: [...digits, dots],

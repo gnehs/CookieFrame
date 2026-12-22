@@ -1,5 +1,6 @@
-import { EdgeNotification, Layer, PhotoImg, fullRect, font, marginPx, textColor, unit, weatherText } from '../common'
+import { Layer, PhotoImg, fullRect, font, marginPx, textColor, unit, weatherText } from '../common'
 import { clockText, formatDate } from '../format'
+import { notificationAt } from '../notification'
 import type { Theme } from '../types'
 
 /** Warm and dim, nothing near white, so a bedroom panel does not light the room. */
@@ -59,8 +60,8 @@ export const night: Theme = {
             <div style={{ fontSize: Math.round(40 * u), color: DIM }}>{[date, weather].filter(Boolean).join('  ')}</div>
           ) : null}
         </div>
-        <EdgeNotification p={p} bottom={m} dim />
       </Layer>
     )
   },
+  notification: (p) => ({ ...notificationAt(p, 'bottom', marginPx(p.size, p.options)), dim: true }),
 }

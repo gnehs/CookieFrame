@@ -29,6 +29,8 @@ export const ThemeOptions = z.object({
   clockStyle: z.enum(['solid', 'glass']).default('solid'),
   /** How the weather symbol is drawn, in themes that have one. Glass needs a photo; without one it is flat. */
   weatherStyle: z.enum(['glass', 'flat']).default('glass'),
+  /** Everything drawn as glass, notifications included: 0 is matt, 1 is fully transparent. */
+  glassClarity: z.number().min(0).max(1).default(0.5),
   /** The subject's head rises out of the picture, over the bar above it, in themes that support it. */
   popOut: z.boolean().default(false),
   dateFormat: z.string().default('M月d日 EEEE'),

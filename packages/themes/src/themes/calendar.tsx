@@ -1,7 +1,8 @@
 import type { PixelSize, ThemeOptions } from '@cookieframe/shared'
 import { festival, lunarDay, solarTerm } from '../almanac'
-import { EdgeNotification, EmptyBackground, Layer, PhotoImg, Scrim, estimateEm, font, rectStyle, shadow, unit } from '../common'
+import { EmptyBackground, Layer, PhotoImg, Scrim, estimateEm, font, rectStyle, shadow, unit } from '../common'
 import { clockText, photoCaption, zonedParts } from '../format'
+import { notificationAt } from '../notification'
 import type { Rect, Theme, ThemeProps } from '../types'
 
 const PAPER = '#f7f1e3'
@@ -196,8 +197,12 @@ export const calendar: Theme = {
             </div>
           ) : null,
         )}
-        <EdgeNotification p={p} within={photo} bottom={under + m + Math.round(60 * u)} />
       </Layer>
     )
+  },
+  notification: (p) => {
+    const u = pageUnit(p.size, p.options)
+    const { photo } = split(p.size)
+    return notificationAt(p, 'bottom', p.size.height - photo.y - photo.h + Math.round(28 * u) + Math.round(60 * u), photo)
   },
 }
