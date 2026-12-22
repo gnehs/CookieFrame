@@ -76,14 +76,13 @@
 
 **請只在內網使用，不要直接公開到網際網路。**
 
-天氣和行事曆目前還不能在後台設定，要用上面的設定檔匯入：
+天氣在後台的「系統」頁選地點就會顯示，資料來自 [Open-Meteo](https://open-meteo.com/)，不需要金鑰（免費方案限非商業用途）。設定檔裡原有的 OpenWeatherMap 金鑰仍然有效，在後台選了地點就改用 Open-Meteo。
+
+行事曆目前還不能在後台設定，要用上面的設定檔匯入：
 
 ```yaml
 General:
   AdminPassword: change-me
-  WeatherApiKey: 你的 OpenWeatherMap 金鑰
-  WeatherLatLong: '25.03,121.56'
-  UnitSystem: metric
   Webcalendars:
     - https://example.com/calendar.ics
 ```

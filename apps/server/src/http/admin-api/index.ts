@@ -9,6 +9,7 @@ import { overviewRoutes } from './overview'
 import { photoRoutes } from './photos'
 import { previewRoutes } from './preview'
 import { systemRoutes } from './system'
+import { weatherRoutes } from './weather'
 
 /**
  * §5.4 admin API, all Bearer-protected by the shared AdminAuth. The chained type is what the
@@ -25,6 +26,7 @@ export function adminApiRoutes(s: Services) {
     .route('/api/Admin/Cache', cacheRoutes(s))
     .route('/api/Admin/Notify', notifyRoutes(s))
     .route('/api/Admin/System', systemRoutes(s))
+    .route('/api/Admin/Weather', weatherRoutes(s))
 }
 
 export type AdminApi = ReturnType<typeof adminApiRoutes>

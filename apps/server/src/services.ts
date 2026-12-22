@@ -97,7 +97,7 @@ export async function createServices(config: ServerConfig, o: ServiceOverrides =
     new ChildMatteEngine({ ...config.matting, idleMs: () => settings.cookieFrame.Matting.IdleUnloadSeconds * 1000, timeoutMs: config.timing.matteTimeoutMs, log })
   const matting = new MattingService(db, cache, engine, { enabled: () => settings.cookieFrame.Matting.Enabled, waitMs: config.timing.matteWaitMs })
   const pipeline = new PhotoPipeline(cache, matting, analyzer)
-  const weather = new WeatherProvider(() => settings.current.General, fetchImpl)
+  const weather = new WeatherProvider(() => settings.current.General, () => settings.cookieFrame.Weather, fetchImpl)
   const calendar = new CalendarProvider(() => settings.current.General.Webcalendars, config.timeZone, fetchImpl)
   const adminAuth = new AdminAuth(settings, config.adminPasswordEnv)
   const devices = new DeviceService(db, () => settings.cookieFrame.DeviceDefaults, () => adminAuth.state === 'login' || adminAuth.state === 'setup')

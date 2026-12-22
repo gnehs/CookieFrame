@@ -50,7 +50,7 @@
 
 ```text
 Immich v3.3+ / v4 ──┐
-OpenWeatherMap ─────┤
+Open-Meteo ─────────┤
 iCal 行事曆 ────────┼──► server（Bun）──► 成品 JPEG ──► 相框（App 的 WebView）
 Home Assistant ─────┘        │
                              └──► 去背子行程（ONNX Runtime，CPU 或 NVIDIA GPU）
@@ -492,6 +492,9 @@ CookieFrame:
     Documents: true
     Blurry: true
     Bursts: true
+  Weather:
+    Place: null        # { Name, Latitude, Longitude }；有值就用 Open-Meteo，否則沿用 General 的 OpenWeatherMap
+    Unit: celsius
   DeviceDefaults:
     Theme: lockscreen
     NightTheme: night

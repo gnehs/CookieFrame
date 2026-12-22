@@ -46,7 +46,7 @@ async function eventually(done: () => boolean | Promise<boolean>) {
 }
 
 describe('admin API authentication (§5.5)', () => {
-  const paths = ['Overview', 'Devices', 'Library', 'Photos', 'Photos/Recent', 'Jobs', 'Cache', 'Notify', 'System', 'System/Settings', 'System/Export']
+  const paths = ['Overview', 'Devices', 'Library', 'Photos', 'Photos/Recent', 'Jobs', 'Cache', 'Notify', 'System', 'System/Settings', 'System/Export', 'Weather', 'Weather/Places?q=x']
 
   test('every endpoint demands the admin password as Bearer', async () => {
     await boot()

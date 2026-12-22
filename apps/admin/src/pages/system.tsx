@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
+import { WeatherSection } from '@/components/weather-section'
 import { client, downloadExport, ok, PERMISSION_NAMES } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -132,6 +133,8 @@ export function SystemPage() {
           </ul>
         )}
       </Section>
+
+      <WeatherSection />
 
       <Section
         title="背景處理"
