@@ -115,6 +115,10 @@ export const THEME_NAMES = {
   agenda: '日程',
   cinema: '電影',
   bubble: '泡泡',
+  words: '文字時鐘',
+  calendar: '日曆',
+  stamp: '郵票',
+  desktop: '復古桌面',
   night: '夜間',
 } as const
 

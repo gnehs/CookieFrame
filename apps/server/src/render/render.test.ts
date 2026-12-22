@@ -30,7 +30,7 @@ async function expectMatchesBaseline(name: string, jpeg: Uint8Array) {
   expect(diff / (a.width * a.height)).toBeLessThanOrEqual(MAX_DIFF_RATIO)
 }
 
-const THEMES: ThemeId[] = ['classic', 'lockscreen', 'cover', 'gallery', 'agenda', 'cinema', 'bubble', 'night']
+const THEMES: ThemeId[] = ['classic', 'lockscreen', 'cover', 'gallery', 'agenda', 'cinema', 'bubble', 'words', 'calendar', 'stamp', 'desktop', 'night']
 const SIZES = [
   { width: 960, height: 540 },
   { width: 540, height: 960 },
@@ -63,6 +63,25 @@ describe('theme snapshots (fixed photo and time)', () => {
       image: null,
     }
     await expectMatchesBaseline('lockscreen-notification-960x540', (await renderFrame(req)).jpeg)
+  })
+})
+
+describe('word clock', () => {
+  test('stands clear of the head, with or without a matte', async () => {
+    const req = baseRequest('words', { width: 540, height: 960 })
+    for (const matte of [true, false]) {
+      req.photo = await loadPhoto('person-portrait', { matte })
+      expect((await renderFrame(req)).layout?.clockAnchor).toStartWith('bottom')
+    }
+  })
+})
+
+describe('retro desktop', () => {
+  test('dark digits get a light panel', async () => {
+    const req = baseRequest('desktop', { width: 960, height: 540 })
+    req.photo = await loadPhoto('person-landscape')
+    req.events = []
+    await expectMatchesBaseline('desktop-lcd-960x540', (await renderFrame({ ...req, options: { ...req.options, color: '#1b1b1b' } })).jpeg)
   })
 })
 

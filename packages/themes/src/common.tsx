@@ -23,6 +23,12 @@ export function textColor(options: ThemeOptions, auto = '#ffffff'): string {
   return options.color.startsWith('#') ? options.color : auto
 }
 
+/** Whether a `#rrggbb` colour needs something light behind it. */
+export function isDark(hex: string): boolean {
+  const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
+  return r * 0.299 + g * 0.587 + b * 0.114 < 110
+}
+
 /** Inter for Latin and digits; `fontFamily` picks the Chinese face behind it. */
 export function font(options: ThemeOptions): CSSProperties {
   return { fontFamily: `Inter, ${options.fontFamily}, Noto Sans TC` }
@@ -188,18 +194,22 @@ export function NotificationCard(props: {
   )
 }
 
-/** Centred notification at a distance from the bottom or top edge, shared by the photo themes. */
-export function EdgeNotification(props: { p: ThemeProps; dim?: boolean } & ({ bottom: number } | { top: number })) {
+/**
+ * Centred notification at a distance from the bottom or top edge, shared by the photo themes. `within`
+ * keeps it over one part of the canvas; the distance is still from the canvas edge.
+ */
+export function EdgeNotification(props: { p: ThemeProps; dim?: boolean; within?: Rect } & ({ bottom: number } | { top: number })) {
   const { p } = props
   if (!p.notification) return null
   const u = unit(p.size, p.options)
   const landscape = p.size.width >= p.size.height
-  const width = landscape ? Math.min(p.size.width * 0.46, 1100 * u) : p.size.width * 0.88
+  const area = props.within ?? fullRect(p.size)
+  const width = landscape ? Math.min(area.w * (props.within ? 0.88 : 0.46), 1100 * u) : area.w * 0.88
   return (
     <div
       style={{
         position: 'absolute',
-        left: Math.round((p.size.width - width) / 2),
+        left: Math.round(area.x + (area.w - width) / 2),
         ...('top' in props ? { top: props.top } : { bottom: props.bottom }),
         width,
         display: 'flex',

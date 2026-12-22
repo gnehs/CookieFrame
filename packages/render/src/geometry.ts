@@ -65,6 +65,13 @@ export function sourceToCanvas(box: NormRect, p: Placement, rect: Rect): Rect {
   }
 }
 
+/** The other way round: canvas px to a normalised source box, which may reach outside the photo. */
+export function canvasToSource(box: Rect, p: Placement, rect: Rect): NormRect {
+  const sx = p.src.w / p.dst.w
+  const sy = p.src.h / p.dst.h
+  return { x: p.src.x + (box.x - rect.x - p.dst.x) * sx, y: p.src.y + (box.y - rect.y - p.dst.y) * sy, w: box.w * sx, h: box.h * sy }
+}
+
 export function intersectArea(a: NormRect, b: NormRect): number {
   const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)
   const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const ThemeId = z.enum(['classic', 'lockscreen', 'cover', 'gallery', 'agenda', 'cinema', 'bubble', 'night'])
+export const ThemeId = z.enum(['classic', 'lockscreen', 'cover', 'gallery', 'agenda', 'cinema', 'bubble', 'words', 'calendar', 'stamp', 'desktop', 'night'])
 export type ThemeId = z.infer<typeof ThemeId>
 
 export const DitherMode = z.enum(['off', '6bit', '565'])

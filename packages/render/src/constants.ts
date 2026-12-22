@@ -73,6 +73,8 @@ export const LAYOUT_WEIGHTS = {
   faceUnderClock: 3,
   /** Per share of the clock lying on the subject. */
   subjectUnderClock: 1,
+  /** Per share of the subject's head under a clock that is always on top; steep, so it hardly touches the hair. */
+  headUnderClock: 24,
   /** The same for the bubble clock, whose place is beside the subject rather than behind. */
   subjectUnderBubble: 6,
   /** Share of sample clock faces that must pass §8.2 for the layout to allow occlusion at all. */

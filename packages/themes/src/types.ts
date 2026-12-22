@@ -111,6 +111,8 @@ export interface Theme {
   id: ThemeId
   /** Whether the theme puts text behind the subject; without a matte that text goes on top. */
   needsMatte: boolean
+  /** The clock stands beside the subject and is never covered by it. Needs `clockAnchors` to choose from. */
+  besideSubject?: boolean
   /** Where the clock may go, for the layout to choose from; empty when the theme places it itself. */
   clockAnchors: readonly ClockAnchor[]
   /** Whether two portrait photos may stand side by side when the photo rect is landscape. */

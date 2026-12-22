@@ -1,19 +1,25 @@
 import type { ThemeId } from '@cookieframe/shared'
 import { agenda } from './themes/agenda'
 import { bubble } from './themes/bubble'
+import { calendar } from './themes/calendar'
 import { cinema } from './themes/cinema'
 import { classic } from './themes/classic'
 import { cover } from './themes/cover'
+import { desktop } from './themes/desktop'
 import { gallery } from './themes/gallery'
 import { lockscreen } from './themes/lockscreen'
 import { night } from './themes/night'
+import { stamp } from './themes/stamp'
+import { words } from './themes/words'
 import type { Theme } from './types'
 
 export type { BubbleClock, Emphasis, GlassClock, Rect, RgbaImage, Theme, ThemeNode, ThemeProps, WeatherIcon, WeatherKind } from './types'
+export { festival, lunarDay, solarTerm, type Day } from './almanac'
 export { approvalScreen } from './approval'
 export { identifyOverlay } from './identify'
 export { infoLines, infoOverlay } from './info'
 export { weatherKind } from './common'
+export { LETTERS, litCells } from './themes/words'
 export { clockText, formatDate, zonedParts } from './format'
 
-export const themes: Record<ThemeId, Theme> = { classic, lockscreen, cover, gallery, agenda, cinema, bubble, night }
+export const themes: Record<ThemeId, Theme> = { classic, lockscreen, cover, gallery, agenda, cinema, bubble, words, calendar, stamp, desktop, night }

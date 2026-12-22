@@ -12,7 +12,7 @@ import type {
 } from '@cookieframe/shared'
 import { themes, zonedParts, type Rect } from '@cookieframe/themes'
 import { CROP_ZOOMS, LAYOUT_WEIGHTS as LW, MAX_UPSCALE, MIN_CROP_KEEP, POP_OUT_MAX_WIDTH, SUBJECT } from './constants'
-import { designSize, growUp, hasRoomForPair, intersectArea, pairTarget, placementFor, roomAbove, sourceToCanvas, type Placement } from './geometry'
+import { canvasToSource, designSize, growUp, hasRoomForPair, intersectArea, pairTarget, placementFor, roomAbove, sourceToCanvas, type Placement } from './geometry'
 import { buildTube, fitHeight, tubeInk } from './tube'
 import { bubbleInk, buildBubble } from './bubble'
 import { alphaOf, checkOcclusion, type Segment } from './occlusion'
@@ -92,6 +92,14 @@ function subjectOf(m: MatteProbe): Subject | null {
 function rectSum(sat: Float64Array, w: number, x0: number, y0: number, x1: number, y1: number) {
   const s = w + 1
   return sat[y1 * s + x1]! - sat[y0 * s + x1]! - sat[y1 * s + x0]! + sat[y0 * s + x0]!
+}
+
+/** Share of the subject's head band inside `box` of the source photo. */
+function headUnder(s: Subject, box: NormRect): number {
+  const at = (v: number, n: number) => Math.round(Math.max(0, Math.min(1, v)) * n)
+  const [x0, x1] = [at(box.x, s.width), at(box.x + box.w, s.width)]
+  const [y0, y1] = [at(box.y, s.height), at(box.y + box.h, s.height)]
+  return rectSum(s.head, s.width, x0, y0, x1, y1) / s.headTotal
 }
 
 /** How a crop treats the subject: shares kept, edges newly slicing it, edges crowding it, no room above the head. */
@@ -370,9 +378,11 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
     }
   }
   const pairedAssetId = second?.assetId ?? null
-  // Occlusion stays with themes that cut the subject out; cropping uses the matte everywhere.
-  const probe = theme.needsMatte ? matte : null
-  const secondProbe = theme.needsMatte ? (second?.probe ?? null) : null
+  // Only themes whose clock minds the subject weigh it here; cropping uses the matte everywhere.
+  const beside = !!theme.besideSubject
+  const usesMatte = theme.needsMatte || beside
+  const probe = usesMatte ? matte : null
+  const secondProbe = usesMatte ? (second?.probe ?? null) : null
   const secondFaces = second?.faces.map((f) => sourceToCanvas(f, second.placement, rect)) ?? []
   const secondGrid = second && secondProbe ? gridMatte(secondProbe, second.placement, rect, design) : null
 
@@ -447,18 +457,21 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
       if (ink && matteGrid) {
         let sweet = 0
         for (const g of ink.grids) {
-          const v = checkOcclusion(g.ink, matteGrid, g.gw, g.gh, glass || bubble ? 0 : undefined, g.glyphs)
+          const v = checkOcclusion(g.ink, matteGrid, g.gw, g.gh, glass || bubble || beside ? 0 : undefined, g.glyphs)
           subjectCovered += v.stats.overall / ink.grids.length
           if (!v.ok) continue
           passRate += 1 / ink.grids.length
           sweet += (1 - Math.min(1, Math.abs(v.stats.overall - LW.sweetSpot) / LW.sweetSpot)) / ink.grids.length
         }
-        score += bubble ? -LW.subjectUnderBubble * subjectCovered : LW.occlusionPass * passRate + LW.occlusionSweetSpot * sweet
+        if (!beside) score += bubble ? -LW.subjectUnderBubble * subjectCovered : LW.occlusionPass * passRate + LW.occlusionSweetSpot * sweet
       }
       // Minutes that fail put the clock on top, so faces and subject under it cost in proportion.
-      if (ink?.box && passRate < 1) {
+      // A clock beside the subject is on top at every minute.
+      const onTop = beside ? 1 : 1 - passRate
+      if (ink?.box && onTop > 0) {
         const covered = faces.reduce((s, f) => s + intersectArea(f, ink.box!) / Math.max(1, f.w * f.h), 0)
-        score -= (LW.faceUnderClock * Math.min(1, covered) + LW.subjectUnderClock * subjectCovered) * (1 - passRate)
+        score -= (LW.faceUnderClock * Math.min(1, covered) + LW.subjectUnderClock * subjectCovered) * onTop
+        if (beside && subject) score -= LW.headUnderClock * headUnder(subject, canvasToSource(ink.box, placement, rect))
       }
       const allowed = passRate >= LW.minPassRate
       if (score > best.score)

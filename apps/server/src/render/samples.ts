@@ -10,7 +10,7 @@ const out = process.argv[2] ?? join(tmpdir(), 'cookieframe-samples')
 const only = process.argv[3]?.split(',')
 await mkdir(out, { recursive: true })
 
-const THEMES: ThemeId[] = ['classic', 'lockscreen', 'cover', 'gallery', 'agenda', 'cinema', 'bubble', 'night']
+const THEMES: ThemeId[] = ['classic', 'lockscreen', 'cover', 'gallery', 'agenda', 'cinema', 'bubble', 'words', 'calendar', 'stamp', 'desktop', 'night']
 const SIZES = [
   { width: 1920, height: 1080, photo: 'person-landscape' as FixtureName },
   { width: 1080, height: 1920, photo: 'person-portrait' as FixtureName },
