@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
+import { AccountsCard } from '@/components/accounts-card'
 import { AuthedImage } from '@/components/authed-image'
 import { errText, PageHeader } from '@/components/page'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -69,12 +70,10 @@ export function LibraryPage() {
   return (
     <div>
       <PageHeader title="照片來源" description="用縮圖挑選要播放的相簿、人物與標籤，並即時顯示符合的張數" />
-      {!account ? (
-        <Alert>
-          <AlertTitle>尚未設定 Immich 帳號</AlertTitle>
-          <AlertDescription>請先以 Settings.json 匯入，或使用相容的 /api/Admin/Settings 設定帳號。</AlertDescription>
-        </Alert>
-      ) : (
+      <div className="mb-4">
+        <AccountsCard accounts={settings.data?.Accounts ?? []} onRemoved={() => setIndex(0)} />
+      </div>
+      {account && (
         <div className="flex flex-col gap-4">
           {settings.data!.Accounts.length > 1 && (
             <Tabs value={String(index)} onValueChange={(v) => setIndex(Number(v))}>

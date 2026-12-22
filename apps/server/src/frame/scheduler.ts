@@ -373,12 +373,27 @@ export class FrameScheduler {
     this.d.clock.setTimeout(() => this.invalidate([id]), seconds * 1000)
   }
 
-  /** Accounts or filters changed: drop prepared photos so the next ones come from the new library. */
-  resetPhotos(): void {
+  /** A photo's flags changed: re-pick what comes next, but leave the photo on screen alone. */
+  dropPrefetched(): void {
     for (const rt of this.runtimes.values()) {
       rt.next = null
       rt.back = []
       if (!rt.running) rt.current = null
+    }
+  }
+
+  /** Accounts changed: drop every photo of the old library and show one of the new library now. */
+  resetPhotos(): void {
+    for (const rt of this.runtimes.values()) {
+      void this.serial(rt, async () => {
+        rt.next = null
+        rt.back = []
+        rt.current = null
+        if (!rt.running) return
+        rt.version++
+        await this.advance(rt)
+        await this.renderAndPublish(rt)
+      })
     }
   }
 

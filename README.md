@@ -40,23 +40,7 @@
    sudo chown 1000:1000 config cache
    ```
 
-2. 建立 `config/Settings.yml`，填入管理密碼和 Immich 帳號。已經在用 ImmichFrame 的話，直接放原本的設定檔就好：
-
-   ```yaml
-   General:
-     AdminPassword: change-me          # 後台密碼，請改掉，只用英文、數字和符號
-     WeatherApiKey: ''              # OpenWeatherMap 金鑰，不填就不顯示天氣
-     WeatherLatLong: '25.03,121.56'
-     UnitSystem: metric
-     Webcalendars: []               # iCal 網址
-   Accounts:
-     - ImmichServerUrl: http://immich:2283
-       ApiKey: 換成你的 Immich API 金鑰
-   ```
-
-   API 金鑰需要這些權限：`asset.read`、`asset.statistics`、`asset.view`、`asset.download`、`memory.read`、`face.read`、`album.read`、`person.read`、`tag.read`。
-
-3. 啟動：
+2. 啟動：
 
    ```sh
    docker compose up -d
@@ -68,7 +52,7 @@
    docker compose -f compose.yml -f compose.cuda.yml up -d
    ```
 
-設定檔只在第一次啟動時匯入，之後以資料庫為準，請到後台修改。
+已經在用 ImmichFrame 的話，可以在第一次啟動前把原本的 `Settings.json` 或 `Settings.yml` 放進 `config`，設定會自動匯入。只匯入這一次，之後請到後台修改。設定檔裡要有 `General.AdminPassword`，或用環境變數 `IMMICHFRAME_ADMIN_PASSWORD` 指定，才能登入後台。
 
 | 映像檔標籤 | 去背方式 | 架構 |
 |---|---|---|
@@ -79,15 +63,29 @@
 
 ## 開始使用
 
-1. 開啟 `http://伺服器:8080/admin`，用剛才的密碼登入，到「照片來源」選擇相簿、人物或標籤。
-2. 在相框的瀏覽器或 ImmichFrame App 開啟 `http://伺服器:8080`。
-3. 相框會出現在後台的「裝置」頁，可以在那裡改名稱、主題和夜間時段。
+1. 開啟 `http://伺服器:8080/admin`，設定管理密碼。
+2. 到「照片來源」按「新增帳號」，填入 Immich 網址和 API 金鑰，再選擇相簿、人物或標籤。金鑰需要這些權限：
+   `asset.read`、`asset.statistics`、`asset.view`、`asset.download`、`memory.read`、`face.read`、`album.read`、`person.read`、`tag.read`。
+3. 在相框的瀏覽器或 ImmichFrame App 開啟 `http://伺服器:8080`。
+4. 相框會出現在後台的「裝置」頁，可以在那裡改名稱、主題和夜間時段。
 
 用瀏覽器開啟時，可以在網址加上 `?client=livingroom` 固定相框的識別碼，只能用英文和數字。如果設定了 `AuthenticationSecret`，加上 `?authsecret=密碼`。
 
 接鍵盤或遙控器時：`→` 下一張、`←` 上一張、空白鍵暫停、`i` 顯示照片資訊。
 
 **請只在內網使用，不要直接公開到網際網路。**
+
+天氣和行事曆目前還不能在後台設定，要用上面的設定檔匯入：
+
+```yaml
+General:
+  AdminPassword: change-me
+  WeatherApiKey: 你的 OpenWeatherMap 金鑰
+  WeatherLatLong: '25.03,121.56'
+  UnitSystem: metric
+  Webcalendars:
+    - https://example.com/calendar.ics
+```
 
 ## Home Assistant 通知
 

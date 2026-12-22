@@ -15,19 +15,7 @@ import { Progress } from '@/components/ui/progress'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import { client, downloadExport, ok } from '@/lib/api'
-
-const PERMISSION: Record<string, string> = {
-  'asset.read': '讀取照片',
-  'asset.statistics': '照片統計',
-  'asset.view': '檢視縮圖',
-  'asset.download': '下載原圖（選用）',
-  'memory.read': '回憶',
-  'face.read': '人臉位置',
-  'album.read': '相簿清單',
-  'person.read': '人物清單',
-  'tag.read': '標籤清單',
-}
+import { client, downloadExport, ok, PERMISSION_NAMES } from '@/lib/api'
 
 const MattingForm = z.object({
   enabled: z.boolean(),
@@ -109,7 +97,7 @@ export function SystemPage() {
                     <span className="text-muted-foreground">缺少權限：</span>
                     {a.missing.map((m) => (
                       <Badge key={m} variant="destructive">
-                        {m}（{PERMISSION[m] ?? m}）
+                        {m}（{PERMISSION_NAMES[m] ?? m}）
                       </Badge>
                     ))}
                   </div>

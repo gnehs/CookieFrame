@@ -59,6 +59,52 @@ describe('admin API authentication (§5.5)', () => {
   })
 })
 
+describe('adding an Immich account from the admin UI', () => {
+  test('a fresh install goes from setup to playable photos without a settings file', async () => {
+    immich = startFakeImmich()
+    h = await harness(testConfig())
+    expect((await send('POST', '/api/Admin/Setup', { adminPassword: PASSWORD }, {})).status).toBe(200)
+    const settings = (await (await get('/api/Admin/Settings')).json()) as { Accounts: unknown[] }
+    expect(settings.Accounts).toEqual([])
+    const saved = await send('PUT', '/api/Admin/Settings', { ...settings, Accounts: [{ immichServerUrl: immich.url, apiKey: 'test-key' }] })
+    expect(await saved.json()).toEqual({ warnings: [] })
+    const { total } = (await (await get('/api/Admin/Library/Matching')).json()) as { total: number }
+    expect(total).toBeGreaterThan(0)
+  })
+
+  test('a frame that is already connected follows accounts being added and removed', async () => {
+    immich = startFakeImmich()
+    h = await harness(testConfig())
+    await send('POST', '/api/Admin/Setup', { adminPassword: PASSWORD }, {})
+    await checkIn('d1')
+    await get('/api/Frame/Next?clientIdentifier=d1&after=', {})
+    const shown = async () => ((await (await get('/api/Admin/Overview')).json()) as { devices: { assetId: string | null }[] }).devices[0]!.assetId
+    const settles = async (done: (id: string | null) => boolean) => {
+      for (let i = 0; i < 200 && !done(await shown()); i++) await Bun.sleep(10)
+      expect(done(await shown())).toBe(true)
+    }
+    expect(await shown()).toBeNull()
+    await send('PUT', '/api/Admin/Settings', { Accounts: [{ immichServerUrl: immich.url, apiKey: 'test-key' }], General: { adminPassword: PASSWORD } })
+    await settles((id) => id !== null)
+    await send('PUT', '/api/Admin/Settings', { Accounts: [], General: { adminPassword: PASSWORD } })
+    await settles((id) => id === null)
+  })
+
+  test('the connection test reports version, permissions, and failures', async () => {
+    await boot()
+    const run = async (body: unknown) => (await send('POST', '/api/Admin/System/Immich/Test', body)).json() as Promise<{ version: string | null; missing: string[]; error: string | null }>
+    const url = immich!.url
+    expect(await run({ url, apiKey: 'test-key', index: null })).toEqual({ version: expect.any(String), missing: [], error: null })
+    // An empty key stands for the stored one, so a changed address can be tested without typing it again.
+    expect((await run({ url, apiKey: '', index: 0 })).missing).toEqual([])
+    expect((await run({ url, apiKey: 'wrong', index: null })).missing).toHaveLength(9)
+    expect((await run({ url, apiKey: '', index: null })).error).toBeTruthy()
+    expect((await run({ url: 'http://127.0.0.1:9', apiKey: 'k', index: null })).error).toBeTruthy()
+    expect((await send('POST', '/api/Admin/System/Immich/Test', { url: 'file:///etc/passwd', apiKey: 'k', index: null })).status).toBe(400)
+    expect((await send('POST', '/api/Admin/System/Immich/Test', { url, apiKey: 'k', index: null }, {})).status).toBe(401)
+  })
+})
+
 describe('/api/Admin/Devices', () => {
   test('lists a checked-in device with its effective render size', async () => {
     await boot()
@@ -79,8 +125,9 @@ describe('/api/Admin/Devices', () => {
     expect(dto.renderSize).toEqual({ width: 800, height: 480 })
     expect((await send('PUT', '/api/Admin/Devices/d1/Settings', { theme: 'nope' })).status).toBe(400)
     expect((await send('PUT', '/api/Admin/Devices/nobody/Settings', { name: 'x' })).status).toBe(404)
-    await Bun.sleep(50)
-    expect(calls.some((c) => c.theme === 'cinema' && c.size.width === 800)).toBe(true)
+    const rendered = () => calls.some((c) => c.theme === 'cinema' && c.size.width === 800)
+    for (let i = 0; i < 200 && !rendered(); i++) await Bun.sleep(10)
+    expect(rendered()).toBe(true)
   })
 
   test('commands drive the scheduler; identify renders the test pattern', async () => {

@@ -82,6 +82,7 @@ export const legacy = {
 export interface AccountDto {
   immichServerUrl: string
   apiKey: string
+  apiKeyFile?: string | null
   showMemories: boolean
   showFavorites: boolean
   showArchived: boolean
@@ -115,3 +116,16 @@ export const THEME_NAMES = {
   cinema: '電影',
   night: '夜間',
 } as const
+
+/** Immich API key permissions CookieFrame uses. */
+export const PERMISSION_NAMES: Record<string, string> = {
+  'asset.read': '讀取照片',
+  'asset.statistics': '照片統計',
+  'asset.view': '檢視縮圖',
+  'asset.download': '下載原圖（選用）',
+  'memory.read': '回憶',
+  'face.read': '人臉位置',
+  'album.read': '相簿清單',
+  'person.read': '人物清單',
+  'tag.read': '標籤清單',
+}

@@ -1,7 +1,8 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { CookieFrameSettings } from '@cookieframe/shared'
-import { toAdminSettingsDto } from '../../settings/legacy'
+import { checkAccount } from '../../library/accounts'
+import { AccountSettings, toAdminSettingsDto } from '../../settings/legacy'
 import type { Services } from '../../services'
 import { cacheUsage } from './cache'
 import { jobsSnapshot } from './jobs'
@@ -27,6 +28,9 @@ function accountsHealth(s: Services) {
     return { url: a.url, version: h?.version ?? null, support: h?.support ?? null, error: h?.error ?? null, checkedAt: h?.checkedAt.toISOString() ?? null }
   })
 }
+
+/** An account typed into the admin UI. An empty key means the stored one of account `index`. */
+export const AccountTest = z.object({ url: z.url({ protocol: /^https?$/ }), apiKey: z.string(), index: z.number().int().min(0).nullable() })
 
 /** §5.4 + §12 系統: Immich versions and permissions, matting health, queue, cache, settings. */
 export function systemRoutes(s: Services) {
@@ -59,6 +63,21 @@ export function systemRoutes(s: Services) {
         }),
       )
       return c.json({ accounts })
+    })
+    .post('/Immich/Test', zv('json', AccountTest), async (c) => {
+      const { url, apiKey, index } = c.req.valid('json')
+      const key = apiKey.trim() || (index === null ? '' : (s.settings.current.Accounts[index]?.ApiKey ?? ''))
+      const failed = (error: string, version: string | null = null) => c.json({ version, missing: [] as string[], error: error as string | null })
+      if (!key) return failed('請填入 API 金鑰')
+      const immich = s.clientFor(AccountSettings.parse({ ImmichServerUrl: url, ApiKey: key }))
+      const check = await checkAccount(immich, url)
+      if (!check.success) return failed(check.message, check.version)
+      try {
+        const r = await immich.checkPermissions()
+        return c.json({ version: check.version, missing: r.missing as string[], error: null as string | null })
+      } catch (e) {
+        return failed((e as Error).message, check.version)
+      }
     })
     .get('/Matting', (c) => c.json(s.matting.status()))
     .get('/Settings', (c) => c.json(publicSettings(s)))

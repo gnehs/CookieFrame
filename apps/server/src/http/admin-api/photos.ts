@@ -163,7 +163,7 @@ export function photoRoutes(s: Services) {
       if (patch.depthDisabled !== undefined) set.depthDisabled = patch.depthDisabled
       if (Object.keys(set).length) s.db.update(schema.photos).set(set).where(eq(schema.photos.assetId, ensured.row.assetId)).run()
       if (patch.depthDisabled !== undefined) s.layouts.deleteForAsset(ensured.row.assetId)
-      s.scheduler.resetPhotos()
+      s.scheduler.dropPrefetched()
       s.scheduler.invalidate(null)
       return c.json(summary(s.analyzer.row(ensured.row.assetId)!), 200)
     })
