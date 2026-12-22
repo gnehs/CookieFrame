@@ -59,7 +59,13 @@ const routeTree = root.addChildren([
   page('/', OverviewPage),
   page('/devices', DevicesPage),
   page('/library', LibraryPage),
-  page('/themes', ThemesPage),
+  createRoute({
+    getParentRoute: () => root,
+    path: '/themes',
+    component: ThemesPage,
+    // An all-digit id in the address arrives parsed as a number.
+    validateSearch: (s: Record<string, unknown>): { device?: string } => (s.device == null ? {} : { device: String(s.device) }),
+  }),
   page('/depth', DepthPage),
   page('/filters', FiltersPage),
   page('/notify', NotifyPage),

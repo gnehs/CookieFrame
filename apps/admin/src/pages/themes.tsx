@@ -1,15 +1,17 @@
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { ShuffleIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import type { ThemeId, ThemeOptions } from '@cookieframe/shared'
-import { DeviceSelect, useDevices } from '@/components/device-select'
+import { useDevices } from '@/components/device-select'
 import { errText, PageHeader } from '@/components/page'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -26,15 +28,45 @@ type DeviceDto = NonNullable<ReturnType<typeof useDevices>['data']>['devices'][n
 
 export function ThemesPage() {
   const { data } = useDevices()
-  const [selected, setSelected] = useState<string | null>(null)
+  const { device: selected } = useSearch({ from: '/themes' })
+  const navigate = useNavigate({ from: '/themes' })
   const device = data?.devices.find((d) => d.id === selected) ?? data?.devices[0]
   return (
     <div>
-      <PageHeader title="主題" description="調整後即時顯示伺服器畫好的預覽，與相框實際看到的一致" actions={<DeviceSelect value={device?.id ?? null} onChange={setSelected} />} />
-      {device ? <ThemeEditor key={device.id} device={device} /> : <Skeleton className="h-64 w-full" />}
+      <PageHeader title="主題" description="每台相框各自設定，互不影響。預覽由伺服器畫好，與相框實際看到的一致。" />
+      {!data ? (
+        <Skeleton className="h-64 w-full" />
+      ) : !device ? (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>還沒有相框</EmptyTitle>
+            <EmptyDescription>先在相框上開啟這台伺服器的網址，它就會出現在這裡。</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      ) : (
+        <>
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            aria-label="要設定的相框"
+            value={device.id}
+            onValueChange={(id) => id && navigate({ search: { device: id }, replace: true })}
+            className="mb-6 flex w-full flex-wrap justify-start"
+          >
+            {data.devices.map((d) => (
+              <ToggleGroupItem key={d.id} value={d.id}>
+                {deviceName(d)}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <ThemeEditor key={device.id} device={device} />
+        </>
+      )}
     </div>
   )
 }
+
+const deviceName = (d: DeviceDto) => d.name || d.clientIdentifier
 
 function ThemeEditor({ device }: { device: DeviceDto }) {
   const qc = useQueryClient()
@@ -67,7 +99,7 @@ function ThemeEditor({ device }: { device: DeviceDto }) {
   const apply = useMutation({
     mutationFn: (slot: 'theme' | 'nightTheme') => ok(client.api.Admin.Devices[':id'].Settings.$put({ param: { id: device.id }, json: { [slot]: theme, themeOptions: options } })),
     onSuccess: (_d, slot) => {
-      toast.success(slot === 'theme' ? '已套用為白天主題' : '已套用為夜間主題')
+      toast.success(`已套用為「${deviceName(device)}」的${slot === 'theme' ? '白天' : '夜間'}主題`)
       qc.invalidateQueries({ queryKey: ['devices'] })
     },
     onError: (e) => toast.error(errText(e)),
@@ -112,7 +144,8 @@ function ThemeEditor({ device }: { device: DeviceDto }) {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>共通設定</CardTitle>
+            <CardTitle>時鐘與文字</CardTitle>
+            <CardDescription>「{deviceName(device)}」的白天和夜間主題都會使用這些設定。</CardDescription>
           </CardHeader>
           <CardContent>
             <FieldGroup>

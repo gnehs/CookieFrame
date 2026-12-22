@@ -1,5 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
@@ -260,7 +261,13 @@ function DeviceEditor({ device }: { device: DeviceDto }) {
       <Card>
         <CardHeader>
           <CardTitle>主題與夜間時段</CardTitle>
-          <CardDescription>夜間時段內改用夜間主題。主題細節請到「主題」頁調整。</CardDescription>
+          <CardDescription>
+            夜間時段內改用夜間主題。時鐘樣式、字級等細節到
+            <Link to="/themes" search={{ device: device.id }} className="mx-1 text-foreground underline underline-offset-4">
+              這台相框的主題設定
+            </Link>
+            調整。
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <FieldGroup>
