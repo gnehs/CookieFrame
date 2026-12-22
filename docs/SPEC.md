@@ -53,15 +53,17 @@ Immich v3.3+ / v4 ──┐
 OpenWeatherMap ─────┤
 iCal 行事曆 ────────┼──► server（Bun）──► 成品 JPEG ──► 相框（App 的 WebView）
 Home Assistant ─────┘        │
-                             └──► matting（Python + 5060 Ti）
+                             └──► 去背子行程（ONNX Runtime，CPU 或 NVIDIA GPU）
 ```
 
-| 服務 | 職責 | GPU |
+只有一個容器。去背在伺服器啟動的子行程執行，記憶體不足時只會結束子行程，伺服器不受影響。
+
+| 行程 | 職責 | GPU |
 |---|---|---|
 | `server` | API、選照片、裁切、排版、出圖、後台、排程 | 否 |
-| `matting` | 去背，只回傳灰階遮罩 | 是 |
+| 去背子行程 | 去背，只回傳灰階遮罩 | 選用 |
 
-`matting` 停止時，相框必須照常運作，時鐘改放最上層。
+去背無法使用時，相框必須照常運作，時鐘改放最上層。
 
 ### 2.1 出圖流程
 
@@ -99,7 +101,7 @@ Home Assistant ─────┘        │
 | 後台介面 | shadcn/ui + Tailwind 4 | — |
 | 後台表單、API | React Hook Form + Zod、Hono RPC | — |
 | 相框頁 | 純 HTML + ES5 JavaScript，不用框架 | — |
-| 去背 | Python + FastAPI + PyTorch + BiRefNet | — |
+| 去背 | `onnxruntime-node` + BiRefNet（ONNX） | 1.31.1 |
 | 測試 | `bun test`、pixelmatch、Playwright | — |
 | 部署 | Docker Compose + GHCR | — |
 
@@ -110,12 +112,14 @@ cookieframe/
 ├─ apps/
 │  ├─ server/     # API、排程、出圖
 │  ├─ admin/      # React 後台
-│  ├─ frame/      # 相框頁
-│  └─ matting/    # Python 去背
+│  └─ frame/      # 相框頁
 ├─ packages/
 │  ├─ themes/     # Takumi 主題
 │  ├─ immich/     # v3 / v4 adapter
 │  └─ shared/     # 型別與設定 schema
+├─ tools/
+│  ├─ matting-model/  # 建置時匯出去背模型
+│  └─ matting-cuda/   # :cuda 映像檔的 NVIDIA 函式庫
 └─ compose.yml
 ```
 
@@ -285,7 +289,6 @@ rest_command:
 | 相框 | `AuthenticationSecret`，Bearer；沿用原版，未設定時不驗證 |
 | 後台 | 管理密碼，Bearer；`IMMICHFRAME_ADMIN_PASSWORD` 優先 |
 | 通知 | `NotifyToken`，Bearer；未設定時停用此端點 |
-| 去背服務 | 只開放 Docker 內部網路 |
 
 `/api/Config` 沿用原版，不需驗證，因此不可放入任何敏感資料。
 
@@ -369,18 +372,19 @@ JPEG 壓縮會抹掉抖色的細點。開啟抖色時，品質自動提高到 95
 
 ## 8. 景深
 
-### 8.1 去背服務
+### 8.1 去背
 
 | 項目 | 規格 |
 |---|---|
-| 端點 | `POST /v1/matte`、`GET /healthz` |
-| 輸入 | JPEG 或 PNG，長邊最多 2048 px |
-| 輸出 | 8-bit 灰階 PNG，與輸入同尺寸 |
-| 模型 | BiRefNet，權重固定版本並檢查雜湊值 |
+| 執行方式 | 伺服器以 `Bun.spawn` 啟動子行程，用 IPC 傳圖；第一張照片需要時才啟動 |
+| 模型 | BiRefNet-matting，權重固定版本並檢查雜湊值，建置映像檔時匯出成 ONNX |
+| 輸入、輸出 | 縮放為 1024 × 1024 送入模型；遮罩存成 8-bit 灰階 PNG，長邊最多 2048 px |
+| 裝置 | `MATTING_DEVICE`＝`auto`、`cpu` 或 `cuda`。`auto` 在有 CUDA 函式庫時先試 GPU，失敗改用 CPU 並顯示原因；`cuda` 失敗時不改用 CPU |
 | 同時處理 | 1 張 |
-| 卸載 | 閒置 5 分鐘釋放顯存（**預設**） |
-| 顯存不足 | 清空快取後重試一次，再失敗就放回佇列 |
-| 逾時 | 30 秒，視為不可用並改放最上層時鐘 |
+| 卸載 | 閒置 5 分鐘結束子行程，釋放全部記憶體與顯存（**預設**） |
+| 等待上限 | 出圖最多等 30 秒，之後先不用遮罩；去背繼續執行，結果供下次使用 |
+| 逾時 | 子行程 5 分鐘沒有回應就強制結束 |
+| 失敗 | 子行程結束、逾時或回報錯誤時，停用 1 分鐘後重試，最多 3 次 |
 
 遮罩以「照片 checksum + 編輯狀態 + 模型版本」為鍵，所有裝置共用。
 
@@ -465,7 +469,7 @@ CookieFrame:
   NotifyToken: null
   NotifyImageHosts: []
   Matting:
-    Url: http://matting:8000
+    Enabled: true
     IdleUnloadSeconds: 300
     Prefetch: true
   Cache:
@@ -482,6 +486,8 @@ CookieFrame:
     NightEnd: "07:00"
     JpegQuality: 85
 ```
+
+舊設定檔的 `Matting.Url` 會忽略；留空的 `Url` 視為 `Enabled: false`。
 
 ### 11.3 資料表
 
@@ -501,7 +507,6 @@ CookieFrame:
 |---|---|---|
 | `/config` | 資料庫、設定檔 | 要 |
 | `/cache` | 來源圖、遮罩、裁切圖 | 不用 |
-| `/models` | 去背模型 | 不用 |
 
 `/cache` 超過上限時刪除最久未用的檔案。成品圖只留在記憶體，不寫入磁碟。
 
@@ -518,7 +523,7 @@ CookieFrame:
 | 景深檢查 | 顯示遮罩、是否遮擋與原因，可停用或重算 |
 | 過濾 | 被排除的照片與原因 |
 | 通知 | 測試通知、權杖、圖片主機白名單 |
-| 系統 | Immich 版本與權限、去背服務、快取、佇列、設定匯出 |
+| 系統 | Immich 版本與權限、去背狀態、快取、佇列、設定匯出 |
 
 預覽一律顯示伺服器輸出的圖，不在瀏覽器重畫，因為 Takumi 與 Chrome 支援的 CSS 不同。
 
@@ -539,22 +544,26 @@ services:
       - ./config:/config
       - ./cache:/cache
     restart: unless-stopped
-
-  matting:
-    image: ghcr.io/OWNER/cookieframe-matting:latest
-    runtime: nvidia
-    environment:
-      NVIDIA_VISIBLE_DEVICES: all
-    volumes:
-      - ./models:/models
-    restart: unless-stopped
 ```
+
+| 映像檔標籤 | 用途 | 架構 |
+|---|---|---|
+| `latest`、`1.2.3` | 用 CPU 去背 | amd64、arm64 |
+| `cuda`、`1.2.3-cuda` | 用 NVIDIA GPU 去背 | amd64 |
+
+使用 GPU 時加上 `compose.cuda.yml`：`docker compose -f compose.yml -f compose.cuda.yml up -d`。
+
+| 環境變數 | 預設 | 說明 |
+|---|---|---|
+| `MATTING_DEVICE` | `auto` | `auto`、`cpu`、`cuda`，見 §8.1 |
+| `MATTING_THREADS` | 全部核心 | 限制 CPU 去背使用的執行緒數 |
+| `MATTING_MODEL` | 映像檔內建 | 換用其他位置的 ONNX 模型 |
 
 | 項目 | 要求 |
 |---|---|
+| CPU 去背記憶體 | 執行時尖峰約 4 GB，閒置後釋放；可在後台停用去背 |
+| NVIDIA 驅動 | 580 以上（CUDA 13） |
 | Unraid | 安裝 Nvidia Driver 外掛，50 系列選 open kernel module 版驅動 |
-| PyTorch | 使用支援 50 系列的 CUDA 12.8 以上版本 |
-| `matting` 連接埠 | 不對外開放 |
 | 網路 | 供內網使用，不直接公開到網際網路 |
 | 授權 | 參考並相容 GPL-3.0 的 ImmichFrame，散布時建議採 GPL-3.0 |
 
@@ -584,7 +593,7 @@ services:
 | `null` 處理 | 未命名人物、沒有 EXIF、沒有 thumbhash、沒有地點 |
 | 主題 | 固定照片與時間的截圖比對，包含中文長文字 |
 | 時鐘 | 對 1,440 個時間檢查可讀性門檻 |
-| 斷線 | 分別停止 Immich、`matting`、`server` |
+| 斷線 | 分別停止 Immich、去背子行程、`server` |
 | 長時間 | 連續執行 72 小時，記憶體不持續成長 |
 
 ---

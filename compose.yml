@@ -8,12 +8,3 @@ services:
       - ./config:/config
       - ./cache:/cache
     restart: unless-stopped
-
-  matting:
-    image: ghcr.io/gnehs/cookieframe-matting:latest
-    runtime: nvidia
-    environment:
-      NVIDIA_VISIBLE_DEVICES: all
-    volumes:
-      - ./models:/models
-    restart: unless-stopped

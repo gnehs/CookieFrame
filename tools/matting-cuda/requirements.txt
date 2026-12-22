@@ -1,0 +1,8 @@
+# NVIDIA libraries for ONNX Runtime 1.31's CUDA provider, which links CUDA 13 (cuBLAS, cuRAND, cudart)
+# and opens cuDNN 9 for Conv at run time. Versions are the ones ONNX Runtime builds and tests with.
+# x86_64 wheels, installed with --no-deps.
+nvidia-cuda-runtime==13.0.96 --hash=sha256:7f82250d7782aa23b6cfe765ecc7db554bd3c2870c43f3d1821f1d18aebf0548
+nvidia-cublas==13.0.2.14 --hash=sha256:0cf238ffdbe46c00cb9aa98e7bca745c223a5ca5a53e686ac8b3e5a08fe80d6c
+nvidia-cuda-nvrtc==13.0.88 --hash=sha256:ad9b6d2ead2435f11cbb6868809d2adeeee302e9bb94bcf0539c7a40d80e8575
+nvidia-curand==10.4.0.35 --hash=sha256:1aee33a5da6e1db083fe2b90082def8915f30f3248d5896bcec36a579d941bfc
+nvidia-cudnn-cu13==9.14.0.64 --hash=sha256:024ce8f7571d322991ecadbe82907df2e89b5f36597d03436413ec6dd7c9fe54

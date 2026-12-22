@@ -1,0 +1,11 @@
+# NVIDIA GPU: docker compose -f compose.yml -f compose.cuda.yml up -d
+services:
+  server:
+    image: ghcr.io/gnehs/cookieframe:cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
