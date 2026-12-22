@@ -71,6 +71,7 @@ export const lockscreen: Theme = {
   id: 'lockscreen',
   needsMatte: true,
   usesClockAnchor: true,
+  pairsPortraits: true,
   photoFit: 'cover',
   photoRect: (size) => fullRect(size),
   background: (p) => (
@@ -119,7 +120,7 @@ export const lockscreen: Theme = {
     ]
       .filter(Boolean)
       .join('  ')
-    const caption = p.options.show.location ? photoCaption(p.meta, p.timeZone) : ''
+    const captions = p.options.show.location ? [p.meta, p.pairedMeta].map((meta) => photoCaption(meta, p.timeZone)) : []
     const fg = textColor(p.options)
     const farInset = g.m + Math.round(70 * g.u)
     return (
@@ -140,22 +141,25 @@ export const lockscreen: Theme = {
             </div>
           </div>
         ) : null}
-        {caption ? (
-          <div
-            style={{
-              position: 'absolute',
-              left: g.m,
-              [g.farEdge]: g.m,
-              ...font(p.options),
-              fontSize: Math.round(28 * g.u),
-              fontWeight: 500,
-              color: fg,
-              textShadow: shadow(p.emphasis.front, 1.5 * g.u),
-            }}
-          >
-            {caption}
-          </div>
-        ) : null}
+        {captions.map((caption, i) =>
+          caption ? (
+            <div
+              key={i}
+              style={{
+                position: 'absolute',
+                [i === 0 ? 'left' : 'right']: g.m,
+                [g.farEdge]: g.m,
+                ...font(p.options),
+                fontSize: Math.round(28 * g.u),
+                fontWeight: 500,
+                color: fg,
+                textShadow: shadow(p.emphasis.front, 1.5 * g.u),
+              }}
+            >
+              {caption}
+            </div>
+          ) : null,
+        )}
         <EdgeNotification p={p} {...(g.farEdge === 'top' ? { top: farInset } : { bottom: farInset })} />
       </Layer>
     )

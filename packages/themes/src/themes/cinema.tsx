@@ -17,6 +17,7 @@ export const cinema: Theme = {
   id: 'cinema',
   needsMatte: false,
   usesClockAnchor: false,
+  pairsPortraits: false,
   photoFit: 'cover',
   photoRect: band,
   background: (p) => (

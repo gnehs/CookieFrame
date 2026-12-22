@@ -2,9 +2,9 @@ import { container, image } from 'takumi-js/helpers'
 import type { Layout, PixelSize, RenderRequest, RenderResult } from '@cookieframe/shared'
 import { identifyOverlay, infoOverlay, themes, type Rect, type RgbaImage, type Theme, type ThemeProps } from '@cookieframe/themes'
 import { encodeJpeg, calibrate } from './encode'
-import { designSize } from './geometry'
+import { designSize, pairTarget } from './geometry'
 import { renderGlass } from './glass'
-import { chooseCrop, computeLayout, pairTarget } from './layout'
+import { chooseCrop, computeLayout } from './layout'
 import { alphaOf, checkOcclusion, type OcclusionStats } from './occlusion'
 import { buildPhotoCanvas, type PhotoCanvas } from './photo'
 import { themeProps } from './props'
@@ -29,11 +29,15 @@ const CANVAS_CACHE_SIZE = 6
 const INK_MASK_MIN = 2
 const canvasCache = new Map<string, Promise<PreparedCanvas>>()
 
+/** The second photo, when this layout shows it. */
+function pairedPhoto(req: RenderRequest, layout: Layout | null) {
+  return layout?.pairedAssetId && req.pairedPhoto?.meta.assetId === layout.pairedAssetId ? req.pairedPhoto : null
+}
+
 /** Photo work (decode, crop, resize, matte, cut-out) only changes with photo × layout × device. */
 function preparedCanvas(req: RenderRequest, theme: Theme, layout: Layout, rect: Rect, design: PixelSize) {
-  const paired =
-    layout.pairedAssetId && req.pairedPhoto?.meta.assetId === layout.pairedAssetId ? req.pairedPhoto : null
-  const wantMatte = theme.needsMatte && !paired && req.photo!.matte !== null
+  const paired = pairedPhoto(req, layout)
+  const wantMatte = theme.needsMatte && (req.photo!.matte !== null || !!paired?.matte)
   const key = JSON.stringify([
     req.photo!.meta.assetId,
     paired?.meta.assetId ?? null,
@@ -201,6 +205,7 @@ async function planFrame(req: RenderRequest): Promise<FramePlan> {
     photo: canvas?.image ?? null,
     photoRect: canvas?.box ?? rect,
     meta: req.photo?.meta ?? null,
+    pairedMeta: pairedPhoto(req, layout)?.meta ?? null,
     clockAnchor: layout?.clockAnchor ?? 'top-center',
   })
   const [baseLayer, behindLayer, frontLayer] = await Promise.all([

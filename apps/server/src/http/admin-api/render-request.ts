@@ -2,7 +2,7 @@ import { DeviceSettings, PanelCalibration, ThemeId, ThemeOptions, toDeviceId, ty
 import { z } from 'zod'
 import { renderSize } from '../../devices/service'
 import type { Candidate } from '../../library/selector'
-import { designSize } from '../../render/geometry'
+import { designSize, hasRoomForPair } from '../../render/geometry'
 import type { Services } from '../../services'
 
 const DEFAULT_SIZE: PixelSize = { width: 1920, height: 1080 }
@@ -54,15 +54,22 @@ export async function buildRenderRequest(s: Services, body: PreviewBody): Promis
     if (k < 1) size = { width: Math.max(2, Math.round(size.width * k)), height: Math.max(2, Math.round(size.height * k)) }
   }
 
-  const shownId = device ? s.scheduler.status(device.id)?.assetId : null
+  const shown = device ? s.scheduler.status(device.id) : null
+  const shownId = shown?.assetId
   const candidate = body.assetId
     ? await candidateFor(s, body.assetId)
     : shownId
       ? await candidateFor(s, shownId).catch(() => null)
       : await s.selector.pickNext('admin-preview', { maxDraws: 10 }).catch(() => null)
 
-  const photo = candidate ? await s.pipeline.prepare(candidate, designSize(size, rotation)) : null
-  if (photo && body.matte === false) photo.matte = null
+  const theme = body.theme ?? settings.theme
+  const options = body.options ?? settings.themeOptions
+  const canvas = designSize(size, rotation)
+  const photo = candidate ? await s.pipeline.prepare(candidate, canvas) : null
+  const pairedId = candidate?.asset.id === shownId && hasRoomForPair(theme, canvas, options) ? shown?.pairedAssetId : null
+  const paired = pairedId ? await candidateFor(s, pairedId).catch(() => null) : null
+  const pairedPhoto = paired ? await s.pipeline.prepare(paired, canvas).catch(() => null) : null
+  if (body.matte === false) for (const p of [photo, pairedPhoto]) if (p) p.matte = null
 
   const at = body.at ? new Date(body.at) : new Date()
   const [weather, events] = await Promise.all([s.weather.forRender().catch(() => null), s.calendar.forRender().catch(() => [])])
@@ -71,13 +78,13 @@ export async function buildRenderRequest(s: Services, body: PreviewBody): Promis
     req: {
       size,
       rotation,
-      theme: body.theme ?? settings.theme,
-      options: body.options ?? settings.themeOptions,
+      theme,
+      options,
       calibration: body.calibration ?? settings.calibration,
       now: at,
       timeZone: s.config.timeZone,
       photo,
-      pairedPhoto: null,
+      pairedPhoto,
       layout: null,
       weather,
       events,

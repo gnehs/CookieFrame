@@ -131,12 +131,21 @@ describe('renderFrame output', () => {
     expect(res.occlusionRejectReason).toBe('沒有去背遮罩')
   })
 
-  test('two portraits pair side by side on a landscape classic frame', async () => {
-    const req = baseRequest('classic', { width: 960, height: 540 })
-    req.photo = await loadPhoto('person-portrait')
+  for (const theme of ['classic', 'lockscreen', 'agenda'] as const)
+    test(`two portraits pair side by side on a landscape ${theme} frame`, async () => {
+      const req = baseRequest(theme, { width: 960, height: 540 })
+      req.photo = await loadPhoto('person-portrait')
+      req.pairedPhoto = await loadPhoto('scenery-portrait')
+      expect((await renderFrame(req)).layout?.pairedAssetId).toBe('scenery-portrait')
+      req.size = { width: 540, height: 960 }
+      expect((await renderFrame(req)).layout?.pairedAssetId).toBeNull()
+    })
+
+  test('a landscape photo is never paired', async () => {
+    const req = baseRequest('lockscreen', { width: 960, height: 540 })
+    req.photo = await loadPhoto('person-landscape')
     req.pairedPhoto = await loadPhoto('scenery-portrait')
-    const res = await renderFrame(req)
-    expect(res.layout?.pairedAssetId).toBe('scenery-portrait')
+    expect((await renderFrame(req)).layout?.pairedAssetId).toBeNull()
   })
 
   test('a portrait photo on a landscape lockscreen falls back to blurred backdrop', async () => {

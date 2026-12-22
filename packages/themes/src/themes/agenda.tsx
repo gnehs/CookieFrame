@@ -52,6 +52,7 @@ export const agenda: Theme = {
   id: 'agenda',
   needsMatte: false,
   usesClockAnchor: false,
+  pairsPortraits: true,
   photoFit: 'cover',
   photoRect: (size) => split(size).photo,
   background: (p) => {

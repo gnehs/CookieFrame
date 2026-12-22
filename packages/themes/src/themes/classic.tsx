@@ -20,6 +20,7 @@ export const classic: Theme = {
   id: 'classic',
   needsMatte: false,
   usesClockAnchor: false,
+  pairsPortraits: true,
   photoFit: 'cover',
   photoRect: (size) => fullRect(size),
   background: (p) => (

@@ -19,6 +19,7 @@ export const gallery: Theme = {
   id: 'gallery',
   needsMatte: false,
   usesClockAnchor: false,
+  pairsPortraits: false,
   photoFit: 'contain',
   photoRect: frameRect,
   background: (p) => {

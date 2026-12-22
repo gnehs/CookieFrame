@@ -11,8 +11,8 @@ import type {
   ThemeOptions,
 } from '@cookieframe/shared'
 import { themes, zonedParts, type Rect } from '@cookieframe/themes'
-import { CROP_ZOOMS, LAYOUT_WEIGHTS as LW, MAX_UPSCALE, MIN_CROP_KEEP, PAIR_GAP, SUBJECT } from './constants'
-import { designSize, intersectArea, placementFor, sourceToCanvas, type Placement } from './geometry'
+import { CROP_ZOOMS, LAYOUT_WEIGHTS as LW, MAX_UPSCALE, MIN_CROP_KEEP, SUBJECT } from './constants'
+import { designSize, hasRoomForPair, intersectArea, pairTarget, placementFor, sourceToCanvas, type Placement } from './geometry'
 import { buildTube, fitHeight, tubeInk } from './tube'
 import { alphaOf, checkOcclusion } from './occlusion'
 import { themeProps } from './props'
@@ -24,7 +24,7 @@ export interface LayoutInput {
   theme: ThemeId
   options: ThemeOptions
   photo: PreparedPhoto
-  /** Candidate for the second half of a side-by-side pair (classic, landscape canvas). */
+  /** Candidate for the second half of a side-by-side pair. */
   pairedPhoto?: PreparedPhoto | null
   timeZone?: string
 }
@@ -301,6 +301,32 @@ interface ClockInk {
 /** Stands for "there is a photo" where themes only ask whether one exists. */
 const NO_PIXELS = { width: 0, height: 0, data: new Uint8Array(0) }
 
+interface PairedHalf {
+  assetId: string
+  placement: Placement
+  probe: MatteProbe | null
+  faces: NormRect[]
+}
+
+/** The second photo cropped into the right half of `rect`; null when it is landscape or cannot fill it. */
+async function pairedHalf(photo: PreparedPhoto, rect: Rect): Promise<PairedHalf | null> {
+  const source = await orientedSize(photo.source)
+  const half = pairTarget(rect)
+  const crop = source.height > source.width ? await chooseCrop(photo, half) : null
+  if (!crop) return null
+  return {
+    assetId: photo.meta.assetId,
+    placement: { src: crop, dst: { x: rect.w - half.w, y: 0, w: half.w, h: half.h } },
+    probe: photo.matte ? await matteProbe(photo.matte) : null,
+    faces: photo.meta.faces.map((f) => f.box),
+  }
+}
+
+/** Both mattes on one grid; the halves of a pair never overlap. */
+function union(a: Uint8Array | null, b: Uint8Array | null): Uint8Array | null {
+  return a && b ? a.map((v, i) => Math.max(v, b[i]!)) : (a ?? b)
+}
+
 /** §7.2 + §8.3: choose crop, side-by-side pairing and clock anchor for photo × device × theme. */
 export async function computeLayout(input: LayoutInput): Promise<Layout> {
   const theme = themes[input.theme]
@@ -310,38 +336,47 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
   if (!rect) return fallback
 
   const source = await orientedSize(input.photo.source)
+  const matte = input.photo.matte ? await matteProbe(input.photo.matte) : null
+  const focus = focusOf(input.photo.meta, matte && subjectOf(matte))
   let target: Pick<Rect, 'w' | 'h'> = rect
-  let pairedAssetId: string | null = null
-  const paired = input.pairedPhoto
-  if (theme.id === 'classic' && paired && rect.w > rect.h && source.height > source.width) {
-    const ps = await orientedSize(paired.source)
-    if (ps.height > ps.width) {
-      pairedAssetId = paired.meta.assetId
-      target = pairTarget(rect)
+  let crops = theme.photoFit === 'contain' ? [{ crop: null, focus: 1 }] : viableCrops(source, target, focus)
+  let second: PairedHalf | null = null
+  if (input.pairedPhoto && source.height > source.width && hasRoomForPair(input.theme, design, input.options)) {
+    const half = pairTarget(rect)
+    const halfCrops = viableCrops(source, half, focus)
+    // Each photo must fill its half; otherwise the first is shown alone.
+    if (halfCrops[0]!.crop) second = await pairedHalf(input.pairedPhoto, rect)
+    if (second) {
+      target = half
+      crops = halfCrops
     }
   }
-
-  const matte = input.photo.matte ? await matteProbe(input.photo.matte) : null
+  const pairedAssetId = second?.assetId ?? null
   // Occlusion stays with themes that cut the subject out; cropping uses the matte everywhere.
-  const probe = theme.needsMatte && !pairedAssetId ? matte : null
-  const focus = focusOf(input.photo.meta, matte && subjectOf(matte))
-  const crops =
-    theme.photoFit === 'contain' ? [{ crop: null, focus: 1 }] : viableCrops(source, target, focus)
+  const probe = theme.needsMatte ? matte : null
+  const secondProbe = theme.needsMatte ? (second?.probe ?? null) : null
+  const secondFaces = second?.faces.map((f) => sourceToCanvas(f, second.placement, rect)) ?? []
+  const secondGrid = second && secondProbe ? gridMatte(secondProbe, second.placement, rect, design) : null
 
-  const anchors = theme.usesClockAnchor ? ANCHORS : (['top-center'] as ClockAnchor[])
+  const anchors: ClockAnchor[] = !theme.usesClockAnchor
+    ? ['top-center']
+    : // The middle of a pair is the seam between the photos.
+      second
+      ? ANCHORS.filter((a) => a !== 'top-center')
+      : ANCHORS
   const timeZone = input.timeZone ?? process.env.TZ ?? 'Asia/Taipei'
 
   const propsAt = ([h, m]: [number, number], clockAnchor: ClockAnchor) =>
     themeProps(
       { now: atLocalTime(timeZone, h, m), timeZone, options: input.options, weather: null, events: [], notification: null },
       design,
-      { photo: null, photoRect: rect, meta: input.photo.meta, clockAnchor },
+      { photo: null, photoRect: rect, meta: input.photo.meta, pairedMeta: null, clockAnchor },
     )
   const glass = theme.glassClock?.({ ...propsAt(SAMPLE_TIMES[0]!, 'top-center'), photo: NO_PIXELS }) != null
 
   // Solid clock ink does not depend on the crop: render each anchor and sample time once.
   const inks = new Map<ClockAnchor, ClockInk>()
-  if (!glass && (theme.usesClockAnchor || probe)) {
+  if (!glass && (theme.usesClockAnchor || probe || secondProbe)) {
     for (const anchor of anchors) {
       const grids: Grid[] = []
       let box: Rect | null = null
@@ -374,8 +409,8 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
     const placement = placementFor(crop, source, target)
     const kept = crop ? crop.w * crop.h : 1
     const base = LW.focus * focus + LW.kept * kept
-    const faces = input.photo.meta.faces.map((f) => sourceToCanvas(f.box, placement, rect))
-    const matteGrid = probe ? gridMatte(probe, placement, rect, design) : null
+    const faces = [...input.photo.meta.faces.map((f) => sourceToCanvas(f.box, placement, rect)), ...secondFaces]
+    const matteGrid = union(probe && gridMatte(probe, placement, rect, design), secondGrid)
     for (const anchor of anchors) {
       const ink = glass ? glassInk(anchor, matteGrid) : inks.get(anchor)
       let score = base + (glass && anchor === 'top-center' ? LW.glassCentred : 0)
@@ -415,9 +450,4 @@ export async function chooseCrop(photo: PreparedPhoto, target: Pick<Rect, 'w' | 
     if (s > best.s) best = { s, crop }
   }
   return best.crop
-}
-
-export function pairTarget(rect: Pick<Rect, 'w' | 'h'>): Pick<Rect, 'w' | 'h'> {
-  const gap = Math.round((PAIR_GAP * Math.min(rect.w, rect.h)) / 1000)
-  return { w: Math.floor((rect.w - gap) / 2), h: rect.h }
 }

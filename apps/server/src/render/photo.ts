@@ -1,7 +1,8 @@
 import sharp from 'sharp'
 import type { NormRect, PanelCalibration, PreparedPhoto } from '@cookieframe/shared'
 import type { Rect, RgbaImage } from '@cookieframe/themes'
-import { BACKDROP, MATTE_EDGE, MAX_UPSCALE, PAIR_GAP, SHARPEN_SIGMA } from './constants'
+import { BACKDROP, MATTE_EDGE, MAX_UPSCALE, SHARPEN_SIGMA } from './constants'
+import { pairTarget } from './geometry'
 
 /** Photo pixels for the theme's photo rect, plus the subject matte and cut-out on the same grid. */
 export interface PhotoCanvas {
@@ -91,17 +92,17 @@ export function containBox(sw: number, sh: number, rw: number, rh: number) {
 export async function buildPhotoCanvas(spec: CanvasSpec): Promise<PhotoCanvas> {
   const sigma = SHARPEN_SIGMA[spec.sharpen]
   const main = await orientedSize(spec.photo.source)
-  const matteSrc = spec.wantMatte ? spec.photo.matte : null
+  const matteOf = (p: PreparedPhoto) => (spec.wantMatte ? p.matte : null)
+  const matteSrc = matteOf(spec.photo)
   let W = spec.rect.w
   let H = spec.rect.h
   let base: Buffer | null = null
   const placements: Placement[] = []
 
   if (spec.paired) {
-    const gap = Math.round((PAIR_GAP * Math.min(W, H)) / 1000)
-    const half = Math.floor((W - gap) / 2)
-    placements.push({ src: spec.photo.source, matte: null, crop: spec.crop, dx: 0, dy: 0, dw: half, dh: H })
-    placements.push({ src: spec.paired.source, matte: null, crop: spec.pairedCrop, dx: W - half, dy: 0, dw: half, dh: H })
+    const { w: half } = pairTarget(spec.rect)
+    placements.push({ src: spec.photo.source, matte: matteSrc, crop: spec.crop, dx: 0, dy: 0, dw: half, dh: H })
+    placements.push({ src: spec.paired.source, matte: matteOf(spec.paired), crop: spec.pairedCrop, dx: W - half, dy: 0, dw: half, dh: H })
     base = Buffer.alloc(W * H * 3, 12)
   } else if (spec.fit === 'contain') {
     const b = containBox(main.width, main.height, W, H)
@@ -117,7 +118,7 @@ export async function buildPhotoCanvas(spec: CanvasSpec): Promise<PhotoCanvas> {
   }
 
   const rgba = new Uint8Array(W * H * 4)
-  const matte = matteSrc ? new Uint8Array(W * H) : null
+  const matte = placements.some((p) => p.matte) ? new Uint8Array(W * H) : null
   if (base) for (let i = 0, j = 0; i < W * H; i++, j += 3) rgba.set([base[j]!, base[j + 1]!, base[j + 2]!, 255], i * 4)
 
   for (const p of placements) {

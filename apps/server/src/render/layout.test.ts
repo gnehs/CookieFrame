@@ -129,3 +129,24 @@ describe('clock position (lockscreen)', () => {
     expect(await at([{ rect: low }], low)).toMatch(/^top-/)
   })
 })
+
+describe('side-by-side portraits (lockscreen)', () => {
+  const pair = async (first: PreparedPhoto, second: PreparedPhoto) =>
+    computeLayout({ size: { width: 960, height: 540 }, rotation: 0, theme: 'lockscreen', options: ThemeOptions.parse({}), photo: first, pairedPhoto: second, timeZone: 'Asia/Taipei' })
+  const plain = () => syntheticPhoto(900, 1200, [])
+
+  test('the clock keeps off the faces of the second photo too', async () => {
+    const top = { x: 0, y: 0, w: 1, h: 0.6 }
+    const l = await pair(await plain(), await syntheticPhoto(900, 1200, [{ rect: top }], [{ box: top, personName: '' }]))
+    expect(l.pairedAssetId).toBe('synthetic')
+    expect(l.clockAnchor).toMatch(/-left$/)
+  })
+
+  test('the clock stays off the seam', async () => {
+    expect((await pair(await plain(), await plain())).clockAnchor).not.toBe('top-center')
+  })
+
+  test('a second photo that cannot fill its half leaves the first one alone', async () => {
+    expect((await pair(await plain(), await syntheticPhoto(300, 1500, []))).pairedAssetId).toBeNull()
+  })
+})

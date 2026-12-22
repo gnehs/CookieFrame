@@ -1,10 +1,22 @@
-import type { DeviceSettings, NormRect, PixelSize } from '@cookieframe/shared'
-import type { Rect } from '@cookieframe/themes'
-import { MAX_UPSCALE } from './constants'
+import type { DeviceSettings, NormRect, PixelSize, ThemeId, ThemeOptions } from '@cookieframe/shared'
+import { themes, type Rect } from '@cookieframe/themes'
+import { MAX_UPSCALE, PAIR_GAP } from './constants'
 
 /** Canvas the theme draws on: the device size, swapped when the panel is mounted sideways. */
 export function designSize(size: PixelSize, rotation: DeviceSettings['rotation']): PixelSize {
   return rotation === 90 || rotation === 270 ? { width: size.height, height: size.width } : size
+}
+
+/** Whether `theme` has room on this canvas for two portraits side by side. */
+export function hasRoomForPair(theme: ThemeId, canvas: PixelSize, options: ThemeOptions): boolean {
+  const rect = themes[theme].pairsPortraits ? themes[theme].photoRect(canvas, options) : null
+  return rect !== null && rect.w > rect.h
+}
+
+/** One half of a side-by-side pair: the first stands at the rect's left edge, the second at its right. */
+export function pairTarget(rect: Pick<Rect, 'w' | 'h'>): Pick<Rect, 'w' | 'h'> {
+  const gap = Math.round((PAIR_GAP * Math.min(rect.w, rect.h)) / 1000)
+  return { w: Math.floor((rect.w - gap) / 2), h: rect.h }
 }
 
 /** Where the source photo lands inside the photo rect (rect-local px), and which part of it. */

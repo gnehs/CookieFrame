@@ -40,6 +40,8 @@ export interface ThemeProps {
   /** Photo pixels already cropped and scaled to `photoRect`; null when there is no photo. */
   photo: RgbaImage | null
   meta: PhotoMeta | null
+  /** The right-hand photo when two portraits share the screen; `meta` is then the left one. */
+  pairedMeta: PhotoMeta | null
   photoRect: Rect | null
   clockAnchor: ClockAnchor
   /** True when the behind-subject layer is drawn above the subject this minute. */
@@ -71,6 +73,8 @@ export interface Theme {
   needsMatte: boolean
   /** Whether the theme honours `Layout.clockAnchor`; others place the clock themselves. */
   usesClockAnchor: boolean
+  /** Whether two portrait photos may stand side by side when the photo rect is landscape. */
+  pairsPortraits: boolean
   /** cover: crop to fill photoRect; contain: show the whole photo inside it. */
   photoFit: 'cover' | 'contain'
   /** Where the photo goes on the canvas; null for no photo. Crops are chosen for this aspect. */

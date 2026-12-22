@@ -1,4 +1,4 @@
-import type { DeviceId, FrameInput, Layout, PixelSize, PreparedPhoto, RenderRequest, ThemeId } from '@cookieframe/shared'
+import { ThemeOptions, type DeviceId, type FrameInput, type Layout, type PixelSize, type PreparedPhoto, type RenderRequest, type ThemeId } from '@cookieframe/shared'
 import type { Clock, TimerHandle } from '../clock'
 import type { Timing } from '../config'
 import { renderSize, type Device, type DeviceService } from '../devices/service'
@@ -6,7 +6,7 @@ import type { Candidate, Selector } from '../library/selector'
 import type { Asset } from '../library/types'
 import type { NotificationCenter } from '../notify/service'
 import { coverFrame, type PhotoPipeline } from '../photos/pipeline'
-import { designSize } from '../render/geometry'
+import { designSize, hasRoomForPair } from '../render/geometry'
 import type { CalendarProvider } from '../providers/calendar'
 import type { WeatherProvider } from '../providers/weather'
 import { isNight, nextMinute } from '../time'
@@ -144,7 +144,7 @@ export class FrameScheduler {
   status(id: DeviceId) {
     const rt = this.runtimes.get(id)
     if (!rt) return null
-    return { running: rt.running, frameId: rt.frame?.id ?? null, assetId: rt.current?.candidate.asset.id ?? null, paused: rt.paused, lastSeen: new Date(rt.lastSeen) }
+    return { running: rt.running, frameId: rt.frame?.id ?? null, assetId: rt.current?.candidate.asset.id ?? null, pairedAssetId: rt.current?.paired?.candidate.asset.id ?? null, paused: rt.paused, lastSeen: new Date(rt.lastSeen) }
   }
 
   private start(rt: Runtime): void {
@@ -253,8 +253,10 @@ export class FrameScheduler {
     if (!candidate) return null
     const prepared = await this.d.pipeline.prepare(candidate, canvas)
     let paired: PhotoSlot['paired'] = null
-    const theme = device ? this.themeFor(device, this.d.clock.now()) : 'lockscreen'
-    if (theme === 'classic' && size.width > size.height && prepared.meta.height > prepared.meta.width) {
+    const { theme, options } = device
+      ? { theme: this.themeFor(device, this.d.clock.now()), options: device.settings.themeOptions }
+      : { theme: 'lockscreen' as const, options: ThemeOptions.parse({}) }
+    if (hasRoomForPair(theme, canvas, options) && prepared.meta.height > prepared.meta.width) {
       const other = await this.d.selector.pickNext(rt.id, { accept: (a) => a.id !== candidate.asset.id && isPortraitAsset(a), maxDraws: 10 })
       if (other) paired = { candidate: other, prepared: await this.d.pipeline.prepare(other, canvas) }
     }

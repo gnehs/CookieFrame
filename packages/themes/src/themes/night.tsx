@@ -11,6 +11,7 @@ export const night: Theme = {
   id: 'night',
   needsMatte: false,
   usesClockAnchor: false,
+  pairsPortraits: false,
   photoFit: 'cover',
   photoRect: (size) => fullRect(size),
   background: (p) => (

@@ -43,6 +43,7 @@ export const cover: Theme = {
   id: 'cover',
   needsMatte: true,
   usesClockAnchor: false,
+  pairsPortraits: false,
   photoFit: 'cover',
   photoRect: (size) => fullRect(size),
   background: (p) => (
