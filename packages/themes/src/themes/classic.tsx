@@ -13,9 +13,26 @@ import {
   weatherText,
 } from '../common'
 import { clockText, formatDate, photoCaption } from '../format'
-import type { Theme } from '../types'
+import type { Theme, ThemeProps } from '../types'
 
-/** ImmichFrame's look: clock and date bottom-left, photo info bottom-right, over a soft gradient. */
+/** A photo's description and caption, or null when it has neither to show. */
+function photoInfo(p: ThemeProps, meta: ThemeProps['meta']) {
+  const caption = p.options.show.location ? photoCaption(meta, p.timeZone) : ''
+  const description = meta?.description ?? ''
+  if (!caption && !description) return null
+  const u = unit(p.size, p.options)
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 * u }}>
+      {description ? <div style={{ fontSize: Math.round(34 * u), fontWeight: 500, lineHeight: 1.35 }}>{description}</div> : null}
+      {caption ? <div style={{ fontSize: Math.round(30 * u), fontWeight: 400 }}>{caption}</div> : null}
+    </div>
+  )
+}
+
+/**
+ * ImmichFrame's look: clock and date bottom-left, photo info bottom-right, over a soft gradient. The
+ * first photo of a pair is the left one, so its info goes under the clock.
+ */
 export const classic: Theme = {
   id: 'classic',
   needsMatte: false,
@@ -37,8 +54,8 @@ export const classic: Theme = {
     const { time, period } = clockText(p.now, p.timeZone, p.options.hour12)
     const date = p.options.show.date ? formatDate(p.now, p.timeZone, p.options.dateFormat) : null
     const weather = weatherText(p)
-    const caption = p.options.show.location ? photoCaption(p.meta, p.timeZone) : ''
-    const description = p.meta?.description ?? ''
+    const leftInfo = p.pairedMeta ? photoInfo(p, p.meta) : null
+    const rightInfo = photoInfo(p, p.pairedMeta ?? p.meta)
     const bandH = Math.round(p.size.height * 0.38)
     const landscape = p.size.width >= p.size.height
     return (
@@ -68,8 +85,9 @@ export const classic: Theme = {
               {weather ? <div>{weather}</div> : null}
             </div>
           ) : null}
+          {leftInfo ? <div style={{ display: 'flex', marginTop: 12 * u, maxWidth: p.size.width * 0.4 }}>{leftInfo}</div> : null}
         </div>
-        {caption || description ? (
+        {rightInfo ? (
           <div
             style={{
               position: 'absolute',
@@ -77,20 +95,16 @@ export const classic: Theme = {
               bottom: landscape ? m : m + Math.round(260 * u),
               maxWidth: landscape ? p.size.width * 0.4 : p.size.width - 2 * m,
               display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'flex-end',
-              gap: 6 * u,
               ...font(p.options),
               color: fg,
               textShadow: sh,
               textAlign: 'right',
             }}
           >
-            {description ? <div style={{ fontSize: Math.round(34 * u), fontWeight: 500, lineHeight: 1.35 }}>{description}</div> : null}
-            {caption ? <div style={{ fontSize: Math.round(30 * u), fontWeight: 400 }}>{caption}</div> : null}
+            {rightInfo}
           </div>
         ) : null}
-        <EdgeNotification p={p} bottom={landscape ? m + Math.round(260 * u) : m + Math.round(360 * u)} />
+        <EdgeNotification p={p} bottom={landscape ? m + Math.round((leftInfo ? 380 : 260) * u) : m + Math.round(360 * u)} />
       </Layer>
     )
   },

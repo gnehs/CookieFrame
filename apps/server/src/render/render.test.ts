@@ -269,6 +269,28 @@ describe('renderFrame output', () => {
       expect((await renderFrame(req)).layout?.pairedAssetId).toBeNull()
     })
 
+  for (const theme of ['classic', 'lockscreen', 'bubble'] as const)
+    test(`each half of a ${theme} pair carries its own photo's caption`, async () => {
+      const [first, second] = await Promise.all([loadPhoto('person-portrait'), loadPhoto('scenery-portrait')])
+      const at = (photo: typeof first, city: string) => ({ ...photo, meta: { ...photo.meta, city } })
+      const draw = async (left: string, right: string) => {
+        const req = baseRequest(theme, { width: 960, height: 540 })
+        return decode((await renderFrame({ ...req, photo: at(first, left), pairedPhoto: at(second, right) })).jpeg)
+      }
+      const base = await draw('台北市', '京都')
+      /** Halves whose pixels differ from the base frame. */
+      const changed = async (left: string, right: string) => {
+        const other = await draw(left, right)
+        const halves = { left: 0, right: 0 }
+        const mask = new Uint8Array(base.data.length)
+        pixelmatch(base.data, other.data, mask, base.width, base.height, { threshold: 0.1, diffMask: true })
+        for (let i = 3; i < mask.length; i += 4) if (mask[i]) halves[((i - 3) / 4) % base.width < base.width / 2 ? 'left' : 'right']++
+        return Object.entries(halves).flatMap(([half, n]) => (n > 20 ? [half] : []))
+      }
+      expect(await changed('高雄市', '京都')).toEqual(['left'])
+      expect(await changed('台北市', '奈良')).toEqual(['right'])
+    })
+
   test('a landscape photo is never paired', async () => {
     const req = baseRequest('lockscreen', { width: 960, height: 540 })
     req.photo = await loadPhoto('person-landscape')
