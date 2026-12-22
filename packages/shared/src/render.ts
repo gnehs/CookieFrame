@@ -91,6 +91,8 @@ export interface RenderRequest {
   notification: ActiveNotification | null
   /** Identify overlay: device name + 1px line test pattern. */
   identify: { name: string } | null
+  /** Set until an admin approves the frame: it then shows only how to do that. */
+  awaitingApproval?: { code: string; name: string } | null
   /** Draw the photo info card (date, place, camera) above everything but the identify overlay. */
   showInfo?: boolean
 }

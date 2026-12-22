@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { TriangleAlertIcon } from 'lucide-react'
 import { AuthedImage } from '@/components/authed-image'
-import { DeviceActions } from '@/components/device-actions'
+import { ApproveButton, DeviceActions } from '@/components/device-actions'
 import { deviceName } from '@/components/device-select'
 import { fmtAgo, fmtBytes, PageHeader } from '@/components/page'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
@@ -21,6 +21,7 @@ const WARNING: Record<string, string> = {
   'matting-down': '去背失敗，時鐘改放最上層',
   'matting-on-cpu': '去背無法使用 GPU，已改用 CPU',
   'device-offline': '相框離線',
+  'device-waiting': '有新相框等待確認',
 }
 
 export function OverviewPage() {
@@ -36,7 +37,7 @@ export function OverviewPage() {
           {o.warnings.length > 0 && (
             <div className="flex flex-col gap-2">
               {o.warnings.map((w, i) => (
-                <Alert key={i} variant={['device-offline', 'immich-unverified', 'matting-on-cpu'].includes(w.code) ? 'default' : 'destructive'}>
+                <Alert key={i} variant={['device-offline', 'device-waiting', 'immich-unverified', 'matting-on-cpu'].includes(w.code) ? 'default' : 'destructive'}>
                   <TriangleAlertIcon />
                   <AlertTitle>{WARNING[w.code]}</AlertTitle>
                   {w.detail && <AlertDescription>{w.detail}</AlertDescription>}
@@ -77,6 +78,7 @@ export function OverviewPage() {
                         {deviceName(d)}
                       </Link>
                       <Badge variant={d.online ? 'default' : 'secondary'}>{d.online ? '連線中' : '離線'}</Badge>
+                      {!d.approved && <Badge variant="outline">等待確認</Badge>}
                       {d.paused && <Badge variant="outline">已暫停</Badge>}
                     </CardTitle>
                     <CardDescription>
@@ -85,7 +87,7 @@ export function OverviewPage() {
                   </CardHeader>
                   <CardContent className="flex flex-col gap-3">
                     <AuthedImage path={d.frameId ? `/api/Admin/Devices/${d.id}/Frame` : null} cacheKey={d.frameId} alt={`${d.name} 目前畫面`} className="rounded-md border" />
-                    <DeviceActions id={d.id} paused={d.paused} />
+                    {d.approved ? <DeviceActions id={d.id} paused={d.paused} online={d.online} /> : <ApproveButton id={d.id} />}
                   </CardContent>
                 </Card>
               ))}

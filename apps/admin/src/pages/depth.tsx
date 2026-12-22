@@ -49,7 +49,7 @@ export function PhotoDetail({ id, onClose }: { id: string; onClose: () => void }
   const [deviceId, setDeviceId] = useState<string | null>(null)
   const [theme, setTheme] = useState<'lockscreen' | 'cover'>('lockscreen')
   const [showMatte, setShowMatte] = useState(true)
-  const device = deviceId ?? devices?.devices[0]?.id ?? null
+  const device = deviceId ?? devices?.devices.find((d) => !d.archived)?.id ?? null
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['photo', id] })
     qc.invalidateQueries({ queryKey: ['photos-recent'] })

@@ -1,0 +1,1 @@
+ALTER TABLE `devices` ADD `approved` integer DEFAULT true NOT NULL;

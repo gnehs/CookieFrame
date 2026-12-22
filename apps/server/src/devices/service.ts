@@ -7,6 +7,8 @@ export interface Device {
   clientIdentifier: string
   reported: { width: number; height: number; dpr: number } | null
   userAgent: string
+  /** Whether an admin let this frame show photos. */
+  approved: boolean
   settings: DeviceSettings
   lastSeenAt: Date | null
   createdAt: Date
@@ -14,12 +16,27 @@ export interface Device {
 
 type Row = typeof schema.devices.$inferSelect
 
+/** Offline this long, a frame leaves the admin's lists until it connects again. */
+export const ARCHIVE_AFTER_MS = 7 * 24 * 3600_000
+
+export function isArchived(d: Device, now = Date.now()): boolean {
+  return now - (d.lastSeenAt ?? d.createdAt).getTime() >= ARCHIVE_AFTER_MS
+}
+
+/** Shown on the frame and in the admin so that the two can be matched. Not a secret. */
+export function deviceCode(id: DeviceId): string {
+  const letters = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'
+  const hash = Number(BigInt.asUintN(20, BigInt(Bun.hash(id))))
+  return [15, 10, 5, 0].map((shift) => letters[(hash >> shift) & 31]).join('')
+}
+
 function fromRow(r: Row): Device {
   return {
     id: r.id as DeviceId,
     clientIdentifier: r.clientIdentifier,
     reported: r.reportedWidth && r.reportedHeight && r.dpr ? { width: r.reportedWidth, height: r.reportedHeight, dpr: r.dpr } : null,
     userAgent: r.userAgent,
+    approved: r.approved,
     settings: DeviceSettings.parse(JSON.parse(r.settingsJson)),
     lastSeenAt: r.lastSeenAt,
     createdAt: r.createdAt,
@@ -34,7 +51,8 @@ export function renderSize(d: Device): PixelSize | null {
   return width && height ? { width, height } : null
 }
 
-export type DeviceListener = (id: DeviceId, reason: 'checkin' | 'settings') => void
+export type DeviceChange = 'checkin' | 'settings' | 'approved' | 'removed'
+export type DeviceListener = (id: DeviceId, reason: DeviceChange) => void
 
 export class DeviceService {
   private listeners = new Set<DeviceListener>()
@@ -42,6 +60,8 @@ export class DeviceService {
   constructor(
     private readonly db: Db,
     private readonly defaults: () => CookieFrameSettings['DeviceDefaults'],
+    /** False while the admin UI is off: nobody could approve a frame there. */
+    private readonly canApprove: () => boolean,
   ) {}
 
   onChange(fn: DeviceListener): () => void {
@@ -49,13 +69,18 @@ export class DeviceService {
     return () => this.listeners.delete(fn)
   }
 
-  private emit(id: DeviceId, reason: 'checkin' | 'settings'): void {
+  private emit(id: DeviceId, reason: DeviceChange): void {
     for (const l of this.listeners) l(id, reason)
+  }
+
+  private read(r: Row): Device {
+    const d = fromRow(r)
+    return d.approved || this.canApprove() ? d : { ...d, approved: true }
   }
 
   get(id: DeviceId): Device | null {
     const r = this.db.select().from(schema.devices).where(eq(schema.devices.id, id)).get()
-    return r ? fromRow(r) : null
+    return r ? this.read(r) : null
   }
 
   find(clientIdentifier: string): Device | null {
@@ -63,7 +88,7 @@ export class DeviceService {
   }
 
   list(): Device[] {
-    return this.db.select().from(schema.devices).all().map(fromRow)
+    return this.db.select().from(schema.devices).all().map((r) => this.read(r))
   }
 
   private initialSettings(): DeviceSettings {
@@ -78,7 +103,7 @@ export class DeviceService {
     if (existing) return existing
     this.db
       .insert(schema.devices)
-      .values({ id, clientIdentifier, settingsJson: JSON.stringify(this.initialSettings()), createdAt: new Date() })
+      .values({ id, clientIdentifier, approved: !this.canApprove(), settingsJson: JSON.stringify(this.initialSettings()), createdAt: new Date() })
       .onConflictDoNothing()
       .run()
     return this.get(id)!
@@ -112,7 +137,14 @@ export class DeviceService {
     return this.get(id)!
   }
 
+  approve(id: DeviceId): Device {
+    this.db.update(schema.devices).set({ approved: true }).where(eq(schema.devices.id, id)).run()
+    this.emit(id, 'approved')
+    return this.get(id)!
+  }
+
   remove(id: DeviceId): void {
     this.db.delete(schema.devices).where(eq(schema.devices.id, id)).run()
+    this.emit(id, 'removed')
   }
 }

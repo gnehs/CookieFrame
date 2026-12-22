@@ -1,7 +1,7 @@
 import { ThemeOptions, type DeviceId, type FrameInput, type Layout, type PixelSize, type PreparedPhoto, type RenderRequest, type ThemeId } from '@cookieframe/shared'
 import type { Clock, TimerHandle } from '../clock'
 import type { Timing } from '../config'
-import { renderSize, type Device, type DeviceService } from '../devices/service'
+import { deviceCode, renderSize, type Device, type DeviceService } from '../devices/service'
 import type { Candidate, Selector } from '../library/selector'
 import type { Asset } from '../library/types'
 import type { NotificationCenter } from '../notify/service'
@@ -176,6 +176,12 @@ export class FrameScheduler {
     rt.next = null
   }
 
+  /** Nothing is picked, loaded or rendered for a frame that is not there; `touch` starts it again. */
+  private goOffline(rt: Runtime): void {
+    this.log(`device ${rt.id} offline; rendering stopped`)
+    this.stop(rt)
+  }
+
   stopAll(): void {
     for (const rt of this.runtimes.values()) {
       this.stop(rt)
@@ -211,10 +217,7 @@ export class FrameScheduler {
   private preRender(rt: Runtime, boundary: number): void {
     rt.minuteTimer = null
     if (!rt.running) return
-    if (!this.online(rt)) {
-      this.log(`device ${rt.id} offline; rendering stopped`)
-      return this.stop(rt)
-    }
+    if (!this.online(rt)) return this.goOffline(rt)
     const version = rt.version
     void this.serial(rt, async () => {
       const frame = await this.renderFrame(rt, boundary)
@@ -241,12 +244,15 @@ export class FrameScheduler {
     if (rt.paused || !rt.running) return
     rt.photoTimer = this.d.clock.setTimeout(() => {
       rt.photoTimer = null
-      if (rt.running) void this.advance(rt, true)
+      if (!rt.running) return
+      if (this.online(rt)) void this.advance(rt, true)
+      else this.goOffline(rt)
     }, Math.max(1, this.d.interval()) * 1000)
   }
 
   private async prepareSlot(rt: Runtime, exclude: string | null): Promise<PhotoSlot | null> {
     const device = this.d.devices.get(rt.id)
+    if (device && !device.approved) return null
     const size = (device && renderSize(device)) ?? DEFAULT_SIZE
     const canvas = designSize(size, device?.settings.rotation ?? 0)
     const candidate = await this.d.selector.pickNext(rt.id, { accept: (a) => a.id !== exclude })
@@ -336,7 +342,7 @@ export class FrameScheduler {
     const size = renderSize(device) ?? DEFAULT_SIZE
     const theme = this.themeFor(device, at)
     const night = isNight(new Date(at), device.settings.nightStart, device.settings.nightEnd, this.d.timeZone)
-    const slot = rt.current
+    const slot = device.approved ? rt.current : null
     const assetId = slot?.candidate.asset.id ?? null
     const [weather, events] = await Promise.all([this.d.weather.forRender().catch(() => null), this.d.calendar.forRender().catch(() => [])])
     const req: RenderRequest = {
@@ -353,6 +359,7 @@ export class FrameScheduler {
       weather,
       events,
       notification: this.d.notifications.current(rt.id, night),
+      awaitingApproval: device.approved ? null : { code: deviceCode(rt.id), name: device.settings.name || device.clientIdentifier },
       identify: rt.identifyUntil > this.d.clock.now() ? { name: device.settings.name || device.clientIdentifier } : null,
       showInfo: rt.showInfo,
     }
@@ -396,6 +403,21 @@ export class FrameScheduler {
       rt.version++
       void this.serial(rt, () => this.renderAndPublish(rt))
     }
+  }
+
+  /** An admin let this frame in: replace the waiting screen with its first photo. */
+  approved(id: DeviceId): void {
+    const rt = this.runtimes.get(id)
+    if (rt?.running) void this.advance(rt)
+  }
+
+  /** The frame was deleted: when it connects again it must not be handed its last photo. */
+  forget(id: DeviceId): void {
+    const rt = this.runtimes.get(id)
+    if (!rt) return
+    this.stop(rt)
+    this.runtimes.delete(id)
+    rt.waiter?.resolve(null)
   }
 
   /** §6.1 step 4: show the name, resolution and 1px line test pattern for `seconds`, then return to the normal frame. */
@@ -459,6 +481,7 @@ export class FrameScheduler {
     const rt = this.rt(id)
     rt.lastSeen = this.d.clock.now()
     if (!rt.running) return this.start(rt)
+    if (!this.d.devices.get(id)?.approved) return
     if (kind === 'next') return void this.advance(rt)
     if (kind === 'previous') {
       return void this.changePhoto(rt, () =>
@@ -512,7 +535,7 @@ export class FrameScheduler {
 
   /** §6.3 fallback: the current photo filling the screen, no clock. */
   async fallback(device: Device): Promise<Uint8Array> {
-    const rt = this.runtimes.get(device.id)
+    const rt = device.approved ? this.runtimes.get(device.id) : null
     return coverFrame(rt?.current?.prepared.source ?? null, renderSize(device) ?? DEFAULT_SIZE, device.settings.calibration.jpegQuality)
   }
 }

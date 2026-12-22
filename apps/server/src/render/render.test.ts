@@ -81,6 +81,17 @@ describe('glass clock', () => {
   })
 })
 
+describe('approval screen', () => {
+  test('shows the code and never the photo', async () => {
+    const req = baseRequest('lockscreen', { width: 960, height: 540 })
+    req.awaitingApproval = { code: 'K7QM', name: 'livingroom' }
+    const plain = await renderFrame(req)
+    await expectMatchesBaseline('approval-960x540', plain.jpeg)
+    const withPhoto = await renderFrame({ ...req, photo: await loadPhoto('person-landscape') })
+    expect(Buffer.from(withPhoto.jpeg).equals(Buffer.from(plain.jpeg))).toBe(true)
+  })
+})
+
 describe('photo info card', () => {
   test('showInfo draws the card without changing frames that do not ask for it', async () => {
     const req = baseRequest('lockscreen', { width: 960, height: 540 })

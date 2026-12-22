@@ -1,6 +1,6 @@
 import { Link, useParams } from '@tanstack/react-router'
 import { ChevronLeftIcon } from 'lucide-react'
-import { DeviceActions } from '@/components/device-actions'
+import { ApproveButton, DeviceActions } from '@/components/device-actions'
 import { DeviceEditor } from '@/components/device-editor'
 import { deviceName, useDevices } from '@/components/device-select'
 import { fmtAgo, PageHeader } from '@/components/page'
@@ -37,11 +37,14 @@ export function DevicePage() {
           <PageHeader
             title={deviceName(device)}
             description={[
-              device.online ? '連線中' : `離線，最後連線 ${fmtAgo(device.lastSeenAt)}`,
+              device.approved ? null : `等待確認，畫面代碼 ${device.code}`,
+              device.online ? '連線中' : `${device.archived ? '已封存' : '離線'}，最後連線 ${fmtAgo(device.lastSeenAt)}`,
               device.renderSize ? `${device.renderSize.width} × ${device.renderSize.height}` : '解析度未回報',
               `識別碼 ${device.clientIdentifier}`,
-            ].join(' · ')}
-            actions={<DeviceActions id={device.id} paused={device.paused} />}
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+            actions={device.approved ? <DeviceActions id={device.id} paused={device.paused} online={device.online} /> : <ApproveButton id={device.id} />}
           />
           <Tabs defaultValue="theme" className="gap-6">
             <TabsList>

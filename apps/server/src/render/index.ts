@@ -1,6 +1,6 @@
 import { container, image } from 'takumi-js/helpers'
 import type { Layout, PixelSize, RenderRequest, RenderResult } from '@cookieframe/shared'
-import { identifyOverlay, infoOverlay, themes, type Rect, type RgbaImage, type Theme, type ThemeProps } from '@cookieframe/themes'
+import { approvalScreen, identifyOverlay, infoOverlay, themes, type Rect, type RgbaImage, type Theme, type ThemeProps } from '@cookieframe/themes'
 import { encodeJpeg, calibrate } from './encode'
 import { designSize, pairTarget } from './geometry'
 import { renderGlass } from './glass'
@@ -261,6 +261,11 @@ export async function inspectFrame(req: RenderRequest): Promise<FrameInspection>
  * dither, rotation and JPEG. Pure with respect to the request apart from an in-memory photo cache.
  */
 export async function renderFrame(req: RenderRequest): Promise<RenderResult> {
+  if (req.awaitingApproval) {
+    const design = designSize(req.size, req.rotation)
+    const screen = await toLayer(approvalScreen(design, req.awaitingApproval))
+    return { jpeg: await toPanel(req, design, await renderRgba(screen!, design)), layout: null, occlusionRejectReason: null }
+  }
   const { theme, design, layout, canvas, base, props, glass: clock, occlusion: verdict } = await planFrame(req)
   const occluded = verdict.reason === null
   const [behind, front, info, identify] = await Promise.all([
@@ -296,12 +301,15 @@ export async function renderFrame(req: RenderRequest): Promise<RenderResult> {
   if (identify) children.push(fill(identify.node, design))
 
   const stack = stackOf(design, children, [behind, front, info, identify])
-  const rgba = await renderRgba(stack, design)
+  return { jpeg: await toPanel(req, design, await renderRgba(stack, design)), layout, occlusionRejectReason: verdict.reason }
+}
+
+/** Calibration, dither, rotation and JPEG for the finished canvas. */
+function toPanel(req: RenderRequest, design: PixelSize, rgba: Uint8Array): Promise<Uint8Array> {
   calibrate(rgba, design, req.calibration)
-  const jpeg = await encodeJpeg(rgba, design, {
+  return encodeJpeg(rgba, design, {
     rotation: req.rotation,
     quality: req.calibration.jpegQuality,
     preserveDetail: req.calibration.dither !== 'off' || req.identify !== null,
   })
-  return { jpeg, layout, occlusionRejectReason: verdict.reason }
 }

@@ -34,7 +34,16 @@ async function boot(extra: Parameters<typeof harness>[1] = {}, cookieFrame: Reco
 const get = (path: string, headers: Record<string, string> = auth) => h!.request(path, { headers })
 const send = (method: string, path: string, body?: unknown, headers: Record<string, string> = auth) =>
   h!.request(path, { method, headers: { ...headers, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })
-const checkIn = (id: string) => send('POST', '/api/Device/CheckIn', { clientIdentifier: id, width: 640, height: 400, dpr: 1.5, userAgent: 'ua' }, {})
+const connect = (id: string) => send('POST', '/api/Device/CheckIn', { clientIdentifier: id, width: 640, height: 400, dpr: 1.5, userAgent: 'ua' }, {})
+const checkIn = async (id: string) => {
+  await connect(id)
+  expect((await send('POST', `/api/Admin/Devices/${id}/Approve`)).status).toBe(200)
+}
+const device = async (id: string) => (await (await get(`/api/Admin/Devices/${id}`)).json()) as any
+async function eventually(done: () => boolean | Promise<boolean>) {
+  for (let i = 0; i < 200 && !(await done()); i++) await Bun.sleep(10)
+  expect(await done()).toBe(true)
+}
 
 describe('admin API authentication (§5.5)', () => {
   const paths = ['Overview', 'Devices', 'Library', 'Photos', 'Photos/Recent', 'Jobs', 'Cache', 'Notify', 'System', 'System/Settings', 'System/Export']
@@ -143,6 +152,58 @@ describe('/api/Admin/Devices', () => {
     expect(calls.some((c) => c.identify?.name === '房間')).toBe(true)
     expect((await send('POST', '/api/Admin/Devices/d2/Command', { command: 'dance' })).status).toBe(400)
     expect((await send('POST', '/api/Admin/Devices/nobody/Command', { command: 'next' })).status).toBe(404)
+  })
+
+  test('a new frame shows its code and no photo until it is approved', async () => {
+    const calls: RenderRequest[] = []
+    await boot({ render: fakeRender(calls) })
+    await connect('n1')
+    await eventually(() => calls.length > 0)
+    await send('POST', '/api/Frame/Input', { clientIdentifier: 'n1', kind: 'next' }, {})
+    await Bun.sleep(80)
+    const { code, approved } = await device('n1')
+    expect(approved).toBe(false)
+    expect(calls.every((c) => c.photo === null && c.awaitingApproval?.code === code)).toBe(true)
+    expect(((await (await get('/api/Admin/Overview')).json()) as any).warnings).toContainEqual({ code: 'device-waiting', detail: `${code} · n1` })
+
+    expect((await send('POST', '/api/Admin/Devices/n1/Approve', undefined, {})).status).toBe(401)
+    expect((await send('POST', '/api/Admin/Devices/n1/Approve')).status).toBe(200)
+    await eventually(() => calls.at(-1)!.photo !== null && !calls.at(-1)!.awaitingApproval)
+    expect((await device('n1')).approved).toBe(true)
+  })
+
+  test('a deleted frame needs approval again and is not sent its last photo', async () => {
+    const calls: RenderRequest[] = []
+    await boot({ render: fakeRender(calls) })
+    await checkIn('gone')
+    await eventually(() => calls.some((c) => c.photo !== null))
+    const last = (await get('/api/Frame/Next?clientIdentifier=gone&after=', {})).headers.get('x-frame-id')
+    expect((await send('DELETE', '/api/Admin/Devices/gone')).status).toBe(204)
+    calls.length = 0
+    const again = await get('/api/Frame/Next?clientIdentifier=gone&after=', {})
+    expect(again.status).toBe(200)
+    expect(again.headers.get('x-frame-id')).not.toBe(last)
+    expect(calls.every((c) => c.photo === null && !!c.awaitingApproval)).toBe(true)
+    expect((await device('gone')).approved).toBe(false)
+  })
+
+  test('a frame offline for 7 days is archived until it connects again', async () => {
+    await boot()
+    const ago = (days: number) => new Date(Date.now() - days * 24 * 3600_000)
+    const { devices } = h!.services
+    const id = devices.ensure('old').id
+    devices.approve(id)
+    devices.touch(id, ago(6.9))
+    expect((await device('old')).archived).toBe(false)
+    devices.touch(id, ago(7.1))
+    expect((await device('old')).archived).toBe(true)
+    const overview = async () => (await (await get('/api/Admin/Overview')).json()) as any
+    expect((await overview()).devices).toEqual([])
+    expect((await send('POST', '/api/Admin/Devices/old/Command', { command: 'next' })).status).toBe(409)
+
+    await connect('old')
+    expect(await device('old')).toMatchObject({ archived: false, approved: true })
+    expect((await overview()).devices).toHaveLength(1)
   })
 
   test('current frame is the scheduler JPEG', async () => {

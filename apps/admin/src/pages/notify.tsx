@@ -156,7 +156,7 @@ export function NotifyPage() {
                   <Controller control={form.control} name="device" render={({ field }) => (
                     <ToggleGroup type="single" variant="outline" value={field.value} onValueChange={(v) => v && field.onChange(v)} className="flex-wrap">
                       <ToggleGroupItem value="all">全部</ToggleGroupItem>
-                      {(devices?.devices ?? []).map((d) => (
+                      {(devices?.devices ?? []).filter((d) => !d.archived).map((d) => (
                         <ToggleGroupItem key={d.id} value={d.id}>
                           {d.name || d.clientIdentifier}
                         </ToggleGroupItem>

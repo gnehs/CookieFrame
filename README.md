@@ -68,7 +68,7 @@
 2. 到「照片來源」按「新增帳號」，填入 Immich 網址和 API 金鑰，再選擇相簿、人物或標籤。金鑰需要這些權限：
    `asset.read`、`asset.statistics`、`asset.view`、`asset.download`、`memory.read`、`face.read`、`album.read`、`person.read`、`tag.read`。
 3. 在相框的瀏覽器或 ImmichFrame App 開啟 `http://伺服器:8080`。
-4. 相框會出現在後台的「相框」頁。每台都有自己的設定頁，可以改名稱、主題、時鐘樣式和夜間時段。
+4. 相框會顯示四碼代碼，到後台的「相框」頁核對後按「允許播放」。每台都有自己的設定頁，可以改名稱、主題、時鐘樣式和夜間時段。
 
 用瀏覽器開啟時，可以在網址加上 `?client=livingroom` 固定相框的識別碼，只能用英文和數字。如果設定了 `AuthenticationSecret`，加上 `?authsecret=密碼`。
 

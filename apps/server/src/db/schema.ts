@@ -18,6 +18,8 @@ export const devices = sqliteTable('devices', {
   reportedHeight: integer('reported_height'),
   dpr: real('dpr'),
   userAgent: text('user_agent').notNull().default(''),
+  /** Frames known before approval existed keep playing; new ones are inserted as false. */
+  approved: integer('approved', { mode: 'boolean' }).notNull().default(true),
   /** DeviceSettings JSON (name, overrides, theme, calibration...). */
   settingsJson: text('settings_json').notNull(),
   lastSeenAt: integer('last_seen_at', { mode: 'timestamp_ms' }),

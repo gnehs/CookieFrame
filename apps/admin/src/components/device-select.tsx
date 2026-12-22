@@ -11,7 +11,7 @@ export const deviceName = (d: Pick<DeviceDto, 'name' | 'clientIdentifier'>) => d
 
 export function DeviceSelect({ value, onChange }: { value: string | null; onChange: (id: string) => void }) {
   const { data } = useDevices()
-  const devices = data?.devices ?? []
+  const devices = data?.devices.filter((d) => !d.archived || d.id === value) ?? []
   return (
     <Select value={value ?? undefined} onValueChange={onChange}>
       <SelectTrigger className="w-60">

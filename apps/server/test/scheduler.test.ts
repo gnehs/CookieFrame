@@ -23,17 +23,20 @@ function setup(settings: Partial<DeviceSettings> = {}, seconds: number | (() => 
     clientIdentifier: 'frame',
     reported: { width: 800, height: 480, dpr: 1 },
     userAgent: '',
+    approved: true,
     settings: DeviceSettings.parse({ nightStart: '22:00', nightEnd: '07:00', ...settings }),
     lastSeenAt: null,
     createdAt: new Date(START),
   }
   let n = 0
+  const loads: string[] = []
   const stored = new Map<string, Layout>()
   const selector = {
     pickNext: async () => ({ asset: { id: `asset-${++n}` }, account: {} }) as unknown as Candidate,
   } as unknown as Selector
   const pipeline = {
     prepare: async (c: Candidate): Promise<PreparedPhoto> => {
+      loads.push(c.asset.id)
       await loaded(c.asset.id)
       return {
         meta: { assetId: c.asset.id, width: 4, height: 3, takenAt: null, city: '', country: '', description: '', faces: [] },
@@ -63,7 +66,7 @@ function setup(settings: Partial<DeviceSettings> = {}, seconds: number | (() => 
     interval: () => (typeof seconds === 'number' ? seconds : seconds()),
     log: () => {},
   })
-  return { clock, renders, scheduler, notifications, stored }
+  return { clock, renders, scheduler, notifications, stored, loads }
 }
 
 describe('scheduler (§7.1)', () => {
@@ -127,6 +130,19 @@ describe('scheduler (§7.1)', () => {
     expect(renders.at(-1)!.req.photo!.meta.assetId).toBe('asset-1')
     await clock.advance(1_000)
     expect(renders.at(-1)!.req.photo!.meta.assetId).toBe('asset-2')
+  })
+
+  test('an offline frame gets no new photos until it is back', async () => {
+    const { clock, renders, scheduler, loads } = setup({}, 20)
+    scheduler.touch(ID)
+    await clock.advance(200_000)
+    expect(scheduler.isRunning(ID)).toBe(false)
+    const before = { loads: loads.length, renders: renders.length }
+    await clock.advance(3600_000)
+    expect({ loads: loads.length, renders: renders.length }).toEqual(before)
+    scheduler.touch(ID)
+    await clock.advance(20_000)
+    expect(loads.length).toBeGreaterThan(before.loads)
   })
 
   test('pause stops photo changes but the clock keeps updating', async () => {

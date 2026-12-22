@@ -4,12 +4,12 @@ import { cacheUsage } from './cache'
 import { deviceDto } from './devices'
 import { jobsSnapshot } from './jobs'
 
-export type WarningCode = 'no-accounts' | 'immich-error' | 'immich-rejected' | 'immich-unverified' | 'matting-down' | 'matting-on-cpu' | 'device-offline'
+export type WarningCode = 'no-accounts' | 'immich-error' | 'immich-rejected' | 'immich-unverified' | 'matting-down' | 'matting-on-cpu' | 'device-offline' | 'device-waiting'
 
 /** 總覽: device state plus the problems an operator should see first. */
 export function overviewRoutes(s: Services) {
   return new Hono().use('*', s.adminAuth.middleware()).get('/', (c) => {
-    const devices = s.devices.list().map((d) => deviceDto(s, d))
+    const devices = s.devices.list().map((d) => deviceDto(s, d)).filter((d) => !d.archived)
     const warnings: { code: WarningCode; detail: string }[] = []
     if (s.accounts.all.length === 0) warnings.push({ code: 'no-accounts', detail: '' })
     for (const a of s.accounts.all) {
@@ -20,7 +20,10 @@ export function overviewRoutes(s: Services) {
     const matting = s.matting.status()
     if (matting.enabled && matting.lastError) warnings.push({ code: 'matting-down', detail: matting.lastError })
     if (matting.enabled && matting.cudaError) warnings.push({ code: 'matting-on-cpu', detail: matting.cudaError })
-    for (const d of devices) if (!d.online) warnings.push({ code: 'device-offline', detail: d.name || d.clientIdentifier })
+    for (const d of devices) {
+      if (!d.approved) warnings.push({ code: 'device-waiting', detail: `${d.code} · ${d.name || d.clientIdentifier}` })
+      else if (!d.online) warnings.push({ code: 'device-offline', detail: d.name || d.clientIdentifier })
+    }
     return c.json({
       devices,
       warnings,

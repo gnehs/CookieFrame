@@ -99,7 +99,8 @@ export async function createServices(config: ServerConfig, o: ServiceOverrides =
   const pipeline = new PhotoPipeline(cache, matting, analyzer)
   const weather = new WeatherProvider(() => settings.current.General, fetchImpl)
   const calendar = new CalendarProvider(() => settings.current.General.Webcalendars, config.timeZone, fetchImpl)
-  const devices = new DeviceService(db, () => settings.cookieFrame.DeviceDefaults)
+  const adminAuth = new AdminAuth(settings, config.adminPasswordEnv)
+  const devices = new DeviceService(db, () => settings.cookieFrame.DeviceDefaults, () => adminAuth.state === 'login' || adminAuth.state === 'setup')
   const layouts = new LayoutStore(db)
 
   const render = o.render ?? (await loadRenderer())
@@ -124,7 +125,11 @@ export async function createServices(config: ServerConfig, o: ServiceOverrides =
     },
     log,
   })
-  devices.onChange((id) => scheduler.invalidate([id]))
+  devices.onChange((id, reason) => {
+    if (reason === 'approved') scheduler.approved(id)
+    else if (reason === 'removed') scheduler.forget(id)
+    else scheduler.invalidate([id])
+  })
 
   const checkHealth = async () => {
     await accounts.checkHealth(log)
@@ -150,7 +155,7 @@ export async function createServices(config: ServerConfig, o: ServiceOverrides =
     db,
     fetch: fetchImpl,
     settings,
-    adminAuth: new AdminAuth(settings, config.adminPasswordEnv),
+    adminAuth,
     accounts,
     clientFor,
     analyzer,

@@ -9,6 +9,7 @@ import { night } from './themes/night'
 import type { Theme } from './types'
 
 export type { Emphasis, GlassClock, Rect, RgbaImage, Theme, ThemeNode, ThemeProps } from './types'
+export { approvalScreen } from './approval'
 export { identifyOverlay } from './identify'
 export { infoLines, infoOverlay } from './info'
 export { clockText, formatDate, zonedParts } from './format'

@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { z } from 'zod'
 import { DeviceSettings, toDeviceId, type DeviceId } from '@cookieframe/shared'
-import { renderSize, type Device } from '../../devices/service'
+import { deviceCode, isArchived, renderSize, type Device } from '../../devices/service'
 import type { Services } from '../../services'
 import { jpegResponse, issues, zv } from './validate'
 
@@ -18,6 +18,9 @@ export function deviceDto(s: Services, d: Device) {
     lastSeenAt: d.lastSeenAt?.toISOString() ?? null,
     createdAt: d.createdAt.toISOString(),
     online: s.scheduler.isRunning(d.id),
+    approved: d.approved,
+    code: deviceCode(d.id),
+    archived: !s.scheduler.isRunning(d.id) && isArchived(d),
     paused: st?.paused ?? false,
     frameId: st?.frameId ?? null,
     assetId: st?.assetId ?? null,
@@ -45,6 +48,10 @@ export function deviceRoutes(s: Services) {
       if (!merged.success) return c.json({ error: issues(merged.error) }, 400)
       return c.json(deviceDto(s, s.devices.updateSettings(d.id, merged.data)), 200)
     })
+    .post('/:id/Approve', (c) => {
+      const d = find(c.req.param('id'))
+      return d ? c.json(deviceDto(s, s.devices.approve(d.id)), 200) : c.json({ error: 'Unknown device' }, 404)
+    })
     .delete('/:id', (c) => {
       const d = find(c.req.param('id'))
       if (!d) return c.json({ error: 'Unknown device' }, 404)
@@ -54,6 +61,7 @@ export function deviceRoutes(s: Services) {
     .post('/:id/Command', zv('json', DeviceCommand), (c) => {
       const d = find(c.req.param('id'))
       if (!d) return c.json({ error: 'Unknown device' }, 404)
+      if (!s.scheduler.isRunning(d.id)) return c.json({ error: '相框離線，連線後才能操作。' }, 409)
       const { command, seconds } = c.req.valid('json')
       if (command === 'identify') s.scheduler.identify(d.id as DeviceId, seconds ?? 10)
       else s.scheduler.input(d.id, command)
