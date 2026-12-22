@@ -1,21 +1,20 @@
 import { createRootRoute, createRoute, createRouter, Link, Outlet } from '@tanstack/react-router'
-import { BellIcon, CpuIcon, FilterIcon, ImagesIcon, LayoutDashboardIcon, LogOutIcon, MonitorIcon, PaletteIcon, ScanEyeIcon } from 'lucide-react'
+import { BellIcon, CpuIcon, FilterIcon, ImagesIcon, LayoutDashboardIcon, LogOutIcon, MonitorIcon, ScanEyeIcon } from 'lucide-react'
 import { setToken } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { DepthPage } from '@/pages/depth'
+import { DevicePage } from '@/pages/device'
 import { DevicesPage } from '@/pages/devices'
 import { FiltersPage } from '@/pages/filters'
 import { LibraryPage } from '@/pages/library'
 import { NotifyPage } from '@/pages/notify'
 import { OverviewPage } from '@/pages/overview'
 import { SystemPage } from '@/pages/system'
-import { ThemesPage } from '@/pages/themes'
 
 const NAV = [
   { to: '/', label: '總覽', icon: LayoutDashboardIcon },
-  { to: '/devices', label: '裝置', icon: MonitorIcon },
+  { to: '/devices', label: '相框', icon: MonitorIcon },
   { to: '/library', label: '照片來源', icon: ImagesIcon },
-  { to: '/themes', label: '主題', icon: PaletteIcon },
   { to: '/depth', label: '景深檢查', icon: ScanEyeIcon },
   { to: '/filters', label: '過濾', icon: FilterIcon },
   { to: '/notify', label: '通知', icon: BellIcon },
@@ -58,14 +57,8 @@ const page = <P extends string>(path: P, component: () => React.JSX.Element) => 
 const routeTree = root.addChildren([
   page('/', OverviewPage),
   page('/devices', DevicesPage),
+  page('/devices/$id', DevicePage),
   page('/library', LibraryPage),
-  createRoute({
-    getParentRoute: () => root,
-    path: '/themes',
-    component: ThemesPage,
-    // An all-digit id in the address arrives parsed as a number.
-    validateSearch: (s: Record<string, unknown>): { device?: string } => (s.device == null ? {} : { device: String(s.device) }),
-  }),
   page('/depth', DepthPage),
   page('/filters', FiltersPage),
   page('/notify', NotifyPage),

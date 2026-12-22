@@ -1,7 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
 import { TriangleAlertIcon } from 'lucide-react'
 import { AuthedImage } from '@/components/authed-image'
 import { DeviceActions } from '@/components/device-actions'
+import { deviceName } from '@/components/device-select'
 import { fmtAgo, fmtBytes, PageHeader } from '@/components/page'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -62,7 +64,7 @@ export function OverviewPage() {
             <Empty className="border">
               <EmptyHeader>
                 <EmptyTitle>還沒有相框連線</EmptyTitle>
-                <EmptyDescription>在相框的網頁瀏覽器開啟伺服器首頁，裝置會自動出現在這裡。</EmptyDescription>
+                <EmptyDescription>在相框的網頁瀏覽器開啟伺服器首頁，它會自動出現在這裡。</EmptyDescription>
               </EmptyHeader>
             </Empty>
           ) : (
@@ -71,7 +73,9 @@ export function OverviewPage() {
                 <Card key={d.id}>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
-                      {d.name || d.clientIdentifier}
+                      <Link to="/devices/$id" params={{ id: d.id }} className="underline-offset-4 hover:underline">
+                        {deviceName(d)}
+                      </Link>
                       <Badge variant={d.online ? 'default' : 'secondary'}>{d.online ? '連線中' : '離線'}</Badge>
                       {d.paused && <Badge variant="outline">已暫停</Badge>}
                     </CardTitle>

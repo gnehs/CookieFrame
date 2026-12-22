@@ -152,7 +152,7 @@ export function NotifyPage() {
                   <FieldDescription>高優先度可在夜間顯示。</FieldDescription>
                 </Field>
                 <Field>
-                  <FieldLabel>裝置</FieldLabel>
+                  <FieldLabel>相框</FieldLabel>
                   <Controller control={form.control} name="device" render={({ field }) => (
                     <ToggleGroup type="single" variant="outline" value={field.value} onValueChange={(v) => v && field.onChange(v)} className="flex-wrap">
                       <ToggleGroupItem value="all">全部</ToggleGroupItem>

@@ -1,76 +1,37 @@
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query'
-import { useNavigate, useSearch } from '@tanstack/react-router'
 import { ShuffleIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import type { ThemeId, ThemeOptions } from '@cookieframe/shared'
-import { useDevices } from '@/components/device-select'
-import { errText, PageHeader } from '@/components/page'
+import { deviceName, type DeviceDto } from '@/components/device-select'
+import { errText } from '@/components/page'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Slider } from '@/components/ui/slider'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { client, fetchBlob, ok, THEME_NAMES } from '@/lib/api'
 import { useDebounced } from '@/hooks/use-debounced'
 
 const SHOW_LABELS = { clock: '時鐘', date: '日期', weather: '天氣', calendar: '行程', location: '地點' } as const
 
-type DeviceDto = NonNullable<ReturnType<typeof useDevices>['data']>['devices'][number]
+/** Which of the frame's two themes is being edited; the text options below apply to both. */
+type Slot = 'theme' | 'nightTheme'
 
-export function ThemesPage() {
-  const { data } = useDevices()
-  const { device: selected } = useSearch({ from: '/themes' })
-  const navigate = useNavigate({ from: '/themes' })
-  const device = data?.devices.find((d) => d.id === selected) ?? data?.devices[0]
-  return (
-    <div>
-      <PageHeader title="主題" description="每台相框各自設定，互不影響。預覽由伺服器畫好，與相框實際看到的一致。" />
-      {!data ? (
-        <Skeleton className="h-64 w-full" />
-      ) : !device ? (
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>還沒有相框</EmptyTitle>
-            <EmptyDescription>先在相框上開啟這台伺服器的網址，它就會出現在這裡。</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <>
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            aria-label="要設定的相框"
-            value={device.id}
-            onValueChange={(id) => id && navigate({ search: { device: id }, replace: true })}
-            className="mb-6 flex w-full flex-wrap justify-start"
-          >
-            {data.devices.map((d) => (
-              <ToggleGroupItem key={d.id} value={d.id}>
-                {deviceName(d)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <ThemeEditor key={device.id} device={device} />
-        </>
-      )}
-    </div>
-  )
-}
-
-const deviceName = (d: DeviceDto) => d.name || d.clientIdentifier
-
-function ThemeEditor({ device }: { device: DeviceDto }) {
+export function ThemeEditor({ device }: { device: DeviceDto }) {
   const qc = useQueryClient()
-  const [theme, setTheme] = useState<ThemeId>(device.settings.theme)
+  const [slot, setSlot] = useState<Slot>('theme')
+  const [assigned, setAssigned] = useState<Record<Slot, ThemeId>>({ theme: device.settings.theme, nightTheme: device.settings.nightTheme })
+  const theme = assigned[slot]
+  const [night, setNight] = useState({ nightStart: device.settings.nightStart, nightEnd: device.settings.nightEnd })
   const [pinned, setPinned] = useState<string | null>(null)
   const [nonce, setNonce] = useState(0)
   const { control, register, watch } = useForm<ThemeOptions>({ defaultValues: device.settings.themeOptions })
@@ -96,10 +57,10 @@ function ThemeEditor({ device }: { device: DeviceDto }) {
     if (fetchedAsset && !pinned) setPinned(fetchedAsset)
   }, [fetchedAsset, pinned])
 
-  const apply = useMutation({
-    mutationFn: (slot: 'theme' | 'nightTheme') => ok(client.api.Admin.Devices[':id'].Settings.$put({ param: { id: device.id }, json: { [slot]: theme, themeOptions: options } })),
-    onSuccess: (_d, slot) => {
-      toast.success(`已套用為「${deviceName(device)}」的${slot === 'theme' ? '白天' : '夜間'}主題`)
+  const save = useMutation({
+    mutationFn: () => ok(client.api.Admin.Devices[':id'].Settings.$put({ param: { id: device.id }, json: { ...assigned, ...night, themeOptions: options } })),
+    onSuccess: () => {
+      toast.success(`已儲存「${deviceName(device)}」的主題`)
       qc.invalidateQueries({ queryKey: ['devices'] })
     },
     onError: (e) => toast.error(errText(e)),
@@ -131,21 +92,40 @@ function ThemeEditor({ device }: { device: DeviceDto }) {
         <Card>
           <CardHeader>
             <CardTitle>主題</CardTitle>
+            <CardDescription>夜間時段會自動換成夜間主題。</CardDescription>
           </CardHeader>
-          <CardContent>
-            <ToggleGroup type="single" variant="outline" value={theme} onValueChange={(v) => v && setTheme(v as ThemeId)} className="flex w-full flex-wrap justify-start">
+          <CardContent className="flex flex-col gap-4">
+            <Tabs value={slot} onValueChange={(v) => setSlot(v as Slot)}>
+              <TabsList className="w-full">
+                <TabsTrigger value="theme">白天</TabsTrigger>
+                <TabsTrigger value="nightTheme">夜間</TabsTrigger>
+              </TabsList>
+            </Tabs>
+            <ToggleGroup type="single" variant="outline" value={theme} onValueChange={(v) => v && setAssigned((a) => ({ ...a, [slot]: v as ThemeId }))} className="flex w-full flex-wrap justify-start">
               {Object.entries(THEME_NAMES).map(([id, n]) => (
                 <ToggleGroupItem key={id} value={id}>
                   {n}
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
+            {slot === 'nightTheme' && (
+              <div className="grid grid-cols-2 gap-4">
+                <Field>
+                  <FieldLabel htmlFor="ns">夜間開始</FieldLabel>
+                  <Input id="ns" type="time" required value={night.nightStart} onChange={(e) => setNight((n) => ({ ...n, nightStart: e.target.value }))} />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="ne">夜間結束</FieldLabel>
+                  <Input id="ne" type="time" required value={night.nightEnd} onChange={(e) => setNight((n) => ({ ...n, nightEnd: e.target.value }))} />
+                </Field>
+              </div>
+            )}
           </CardContent>
         </Card>
         <Card>
           <CardHeader>
             <CardTitle>時鐘與文字</CardTitle>
-            <CardDescription>「{deviceName(device)}」的白天和夜間主題都會使用這些設定。</CardDescription>
+            <CardDescription>白天和夜間主題共用這些設定。</CardDescription>
           </CardHeader>
           <CardContent>
             <FieldGroup>
@@ -235,14 +215,10 @@ function ThemeEditor({ device }: { device: DeviceDto }) {
             </FieldGroup>
           </CardContent>
         </Card>
-        <div className="flex flex-wrap gap-2">
-          <Button onClick={() => apply.mutate('theme')} disabled={apply.isPending}>
-            套用為白天主題
-          </Button>
-          <Button variant="outline" onClick={() => apply.mutate('nightTheme')} disabled={apply.isPending}>
-            套用為夜間主題
-          </Button>
-        </div>
+        <Button onClick={() => save.mutate()} disabled={save.isPending} className="self-start">
+          {save.isPending && <Spinner data-icon="inline-start" />}
+          儲存主題
+        </Button>
       </div>
     </div>
   )
