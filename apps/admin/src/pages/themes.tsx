@@ -159,6 +159,21 @@ function ThemeEditor({ device }: { device: DeviceDto }) {
                 <FieldLabel htmlFor="df">日期格式</FieldLabel>
                 <Input id="df" {...register('dateFormat')} />
               </Field>
+              {theme === 'lockscreen' && (
+                <Controller
+                  control={control}
+                  name="clockStyle"
+                  render={({ field }) => (
+                    <Field>
+                      <FieldLabel>時鐘樣式</FieldLabel>
+                      <ToggleGroup type="single" variant="outline" value={field.value} onValueChange={(v) => v && field.onChange(v)} className="justify-start">
+                        <ToggleGroupItem value="solid">實心</ToggleGroupItem>
+                        <ToggleGroupItem value="glass">玻璃</ToggleGroupItem>
+                      </ToggleGroup>
+                    </Field>
+                  )}
+                />
+              )}
               <Controller
                 control={control}
                 name="hour12"

@@ -50,7 +50,7 @@ COPY --exclude=assets/fonts apps/server ./apps/server
 COPY apps/frame/index.html apps/frame/frame.js ./apps/frame/
 COPY --from=admin /app/apps/admin/dist ./apps/admin/dist
 
-# Bundled Traditional Chinese font (OFL); fetched only when not already in the context.
+# Bundled fonts (OFL); fetched only when not already in the context.
 FROM ${BUN_IMAGE} AS fonts
 WORKDIR /app/apps/server
 COPY apps/server/scripts/fetch-fonts.ts scripts/

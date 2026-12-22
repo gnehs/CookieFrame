@@ -23,8 +23,9 @@ export function textColor(options: ThemeOptions, auto = '#ffffff'): string {
   return options.color === 'auto' ? auto : options.color
 }
 
+/** Inter for Latin and digits; `fontFamily` picks the Chinese face behind it. */
 export function font(options: ThemeOptions): CSSProperties {
-  return { fontFamily: `${options.fontFamily}, Noto Sans TC` }
+  return { fontFamily: `Inter, ${options.fontFamily}, Noto Sans TC` }
 }
 
 const SHADOWS: Record<Emphasis, (u: number) => string> = {

@@ -64,6 +64,23 @@ describe('theme snapshots (fixed photo and time)', () => {
   })
 })
 
+describe('glass clock', () => {
+  test('bends the photo behind the digits and keeps the subject in front', async () => {
+    const req = baseRequest('lockscreen', { width: 960, height: 540 })
+    req.photo = await loadPhoto('person-landscape')
+    req.options = { ...req.options, clockStyle: 'glass' }
+    await expectMatchesBaseline('lockscreen-glass-960x540', (await renderFrame(req)).jpeg)
+  })
+
+  test('without a photo the clock stays solid', async () => {
+    const req = baseRequest('lockscreen', { width: 960, height: 540 })
+    req.photo = null
+    const solid = await renderFrame(req)
+    const glass = await renderFrame({ ...req, options: { ...req.options, clockStyle: 'glass' } })
+    expect(Buffer.from(glass.jpeg).equals(Buffer.from(solid.jpeg))).toBe(true)
+  })
+})
+
 describe('photo info card', () => {
   test('showInfo draws the card without changing frames that do not ask for it', async () => {
     const req = baseRequest('lockscreen', { width: 960, height: 540 })

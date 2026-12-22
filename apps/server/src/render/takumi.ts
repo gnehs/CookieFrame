@@ -5,18 +5,23 @@ import type { PixelSize } from '@cookieframe/shared'
 import type { ThemeNode } from '@cookieframe/themes'
 
 export const FONT_DIR = join(import.meta.dir, '..', '..', 'assets', 'fonts')
-export const FONT_FAMILY = 'Noto Sans TC'
+/** Latin letters and digits come from Inter; everything it lacks falls through to Noto Sans TC. */
+const FONTS = [
+  { name: 'Inter', file: 'Inter-VF.ttf' },
+  { name: 'Noto Sans TC', file: 'NotoSansTC-VF.ttf' },
+]
 
 type TakumiNode = Awaited<ReturnType<typeof fromJsx>>['node']
 
 let renderer: Promise<Renderer> | null = null
 
-/** One renderer per process; the 12 MB variable font is parsed once. */
+/** One renderer per process; the variable fonts are parsed once. */
 function getRenderer(): Promise<Renderer> {
   renderer ??= (async () => {
     const r = new Renderer()
-    const data = await Bun.file(join(FONT_DIR, 'NotoSansTC-VF.ttf')).arrayBuffer()
-    await r.registerFont({ name: FONT_FAMILY, data })
+    for (const { name, file } of FONTS) {
+      await r.registerFont({ name, data: await Bun.file(join(FONT_DIR, file)).arrayBuffer() })
+    }
     return r
   })()
   return renderer

@@ -102,3 +102,38 @@ export const SUBJECT = {
 
 /** Gap in px between two side-by-side portraits, at 1000 px canvas short side. */
 export const PAIR_GAP = 8
+
+/** Liquid-glass clock. Lengths are fractions of the digit height. */
+export const GLASS = {
+  /** Room around the digits for the shadow and for what the edges refract. */
+  pad: 0.3,
+  /** Width of the rounded edge; about half a stroke, so strokes read as rounded rods. */
+  bevel: 0.1,
+  /** Flat slab under the rounded edge, in bevels; thicker bends the photo further. */
+  thickness: 3.2,
+  smooth: 0.012,
+  /** Blur of the photo in the glass: clear over a calm photo, frosted where detail would break up the digits. */
+  frost: { min: 0.003, max: 0.024, busyStd: 45 },
+  /** Refractive index per channel; the spread is the colour fringe. */
+  index: [1.47, 1.52, 1.575],
+  saturation: 1.25,
+  /**
+   * The face is brightened until it reaches `contrast` against the photo: first by `gain`, which
+   * keeps the photo's own contrast and colour, then by mixing in the text colour.
+   */
+  gain: { min: 1.12, max: 2.6 },
+  tint: { min: 0.06, max: 0.6 },
+  contrast: 2.4,
+  shadow: { none: 0.35, soft: 0.45, strong: 0.55 },
+  shadowBlur: 0.04,
+  shadowDrop: 0.02,
+  rim: 0.006,
+  rimBase: 0.4,
+  rimLit: 0.9,
+  rimBack: 0.75,
+  /** Broad soft light and shade across the rounded edge. */
+  sheen: 0.08,
+  innerShade: 0.12,
+  /** Unit vector pointing away from the light, on screen. */
+  light: [0.6, 0.8],
+} as const

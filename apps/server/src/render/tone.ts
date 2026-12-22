@@ -10,6 +10,11 @@ function luminance(px: Uint8Array, i: number): number {
   return 0.2126 * LIN[px[i]!]! + 0.7152 * LIN[px[i + 1]!]! + 0.0722 * LIN[px[i + 2]!]!
 }
 
+/** Relative luminance of one 0–255 sRGB colour. */
+export function luminanceOf(rgb: number[]): number {
+  return 0.2126 * LIN[Math.round(rgb[0]!)]! + 0.7152 * LIN[Math.round(rgb[1]!)]! + 0.0722 * LIN[Math.round(rgb[2]!)]!
+}
+
 /**
  * How much help text needs to read over `base`: compares the ink's own colour with the pixels
  * under its glyphs (WCAG contrast), one step more when the background is busy.

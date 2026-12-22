@@ -2,12 +2,14 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const FONT_DIR = join(import.meta.dir, '..', 'assets', 'fonts')
-const BASE = 'https://raw.githubusercontent.com/google/fonts/main/ofl/notosanstc'
+const BASE = 'https://raw.githubusercontent.com/google/fonts/main/ofl'
 
-/** Noto Sans TC (Source Han Sans TC), SIL OFL 1.1. One variable file covers weights 100–900. */
+/** Variable fonts, all SIL OFL 1.1: Inter for Latin and digits, Noto Sans TC for Chinese. */
 const FILES = [
-  { url: `${BASE}/NotoSansTC%5Bwght%5D.ttf`, name: 'NotoSansTC-VF.ttf', minBytes: 5_000_000 },
-  { url: `${BASE}/OFL.txt`, name: 'OFL.txt', minBytes: 1_000 },
+  { url: `${BASE}/inter/Inter%5Bopsz,wght%5D.ttf`, name: 'Inter-VF.ttf', minBytes: 500_000 },
+  { url: `${BASE}/inter/OFL.txt`, name: 'OFL-Inter.txt', minBytes: 1_000 },
+  { url: `${BASE}/notosanstc/NotoSansTC%5Bwght%5D.ttf`, name: 'NotoSansTC-VF.ttf', minBytes: 5_000_000 },
+  { url: `${BASE}/notosanstc/OFL.txt`, name: 'OFL.txt', minBytes: 1_000 },
 ]
 
 await mkdir(FONT_DIR, { recursive: true })

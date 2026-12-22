@@ -66,6 +66,11 @@ export interface Theme {
   background(p: ThemeProps): ThemeNode
   /** Text the subject may cover (clock, masthead). Transparent elsewhere. */
   behind(p: ThemeProps): ThemeNode
+  /**
+   * The clock digits alone, solid, for the pipeline to turn into glass between `behind` and the
+   * subject. Null, or absent, when the clock is not glass; `behind` then draws it.
+   */
+  glass?(p: ThemeProps): ThemeNode
   /** Text always above the subject (date, info, notification). Transparent elsewhere. */
   front(p: ThemeProps): ThemeNode
 }

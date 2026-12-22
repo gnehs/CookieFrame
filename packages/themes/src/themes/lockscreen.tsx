@@ -28,7 +28,7 @@ function geometry(p: ThemeProps) {
   const dateSize = Math.round(46 * u)
   const clockSize = Math.round((landscape ? 300 : 310) * u)
   const dateTop = m + Math.round(8 * u)
-  const clockTop = dateTop + Math.round(dateSize * 1.35) - Math.round(clockSize * 0.14)
+  const clockTop = dateTop + Math.round(dateSize * 1.35) - Math.round(clockSize * 0.08)
   const align: CSSProperties =
     p.clockAnchor === 'top-left'
       ? { left: m, alignItems: 'flex-start' }
@@ -36,6 +36,32 @@ function geometry(p: ThemeProps) {
         ? { right: m, alignItems: 'flex-end' }
         : { left: 0, width: p.size.width, alignItems: 'center' }
   return { u, m, dateSize, clockSize, dateTop, clockTop, align }
+}
+
+/** Glass needs a photo to bend; over the plain background it would only be hard to read. */
+function isGlass(p: ThemeProps): boolean {
+  return p.options.clockStyle === 'glass' && p.options.show.clock && p.photo !== null
+}
+
+function Clock({ p, textShadow }: { p: ThemeProps; textShadow?: string }) {
+  const g = geometry(p)
+  return (
+    <div style={{ position: 'absolute', top: g.clockTop, display: 'flex', flexDirection: 'column', ...g.align }}>
+      <div
+        style={{
+          ...font(p.options),
+          fontSize: g.clockSize,
+          fontWeight: isGlass(p) ? 800 : 600,
+          lineHeight: 1,
+          letterSpacing: -0.02 * g.clockSize,
+          color: textColor(p.options),
+          textShadow,
+        }}
+      >
+        {clockText(p.now, p.timeZone, p.options.hour12).time}
+      </div>
+    </div>
+  )
 }
 
 export const lockscreen: Theme = {
@@ -52,7 +78,6 @@ export const lockscreen: Theme = {
   behind: (p) => {
     if (!p.options.show.clock) return null
     const g = geometry(p)
-    const { time } = clockText(p.now, p.timeZone, p.options.hour12)
     const emphasis = maxEmphasis(p.emphasis.behind, p.emphasis.front)
     return (
       <Layer size={p.size}>
@@ -61,24 +86,16 @@ export const lockscreen: Theme = {
           emphasis={emphasis}
           from="top"
         />
-        <div style={{ position: 'absolute', top: g.clockTop, display: 'flex', flexDirection: 'column', ...g.align }}>
-          <div
-            style={{
-              ...font(p.options),
-              fontSize: g.clockSize,
-              fontWeight: 600,
-              lineHeight: 1,
-              letterSpacing: -0.02 * g.clockSize,
-              color: textColor(p.options),
-              textShadow: shadow(p.emphasis.behind, 2 * g.u),
-            }}
-          >
-            {time}
-          </div>
-        </div>
+        {isGlass(p) ? null : <Clock p={p} textShadow={shadow(p.emphasis.behind, 2 * g.u)} />}
       </Layer>
     )
   },
+  glass: (p) =>
+    isGlass(p) ? (
+      <Layer size={p.size}>
+        <Clock p={p} />
+      </Layer>
+    ) : null,
   front: (p) => {
     const g = geometry(p)
     const { period } = clockText(p.now, p.timeZone, p.options.hour12)

@@ -62,7 +62,7 @@ export const cover: Theme = {
               fontSize: g.size,
               fontWeight: 900,
               lineHeight: 1,
-              letterSpacing: 0.02 * g.size,
+              letterSpacing: 0.035 * g.size,
               color: textColor(p.options),
               textShadow: shadow(p.emphasis.behind, 2 * g.u),
               whiteSpace: 'nowrap',

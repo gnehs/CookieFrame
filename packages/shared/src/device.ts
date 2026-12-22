@@ -24,6 +24,8 @@ export const ThemeOptions = z.object({
   fontFamily: z.string().default('Noto Sans TC'),
   fontScale: z.number().min(0.5).max(2).default(1),
   color: z.union([z.literal('auto'), z.string().regex(/^#[0-9a-fA-F]{6}$/)]).default('auto'),
+  /** glass: the clock is drawn as liquid glass bending the photo behind it, in themes that support it. */
+  clockStyle: z.enum(['solid', 'glass']).default('solid'),
   dateFormat: z.string().default('M月d日 EEEE'),
   hour12: z.boolean().default(false),
   margin: z.number().min(0).max(0.2).default(0.05),

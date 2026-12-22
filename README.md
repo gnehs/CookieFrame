@@ -4,20 +4,21 @@
 
 所有運算都在伺服器完成，相框每次只收一張和螢幕同尺寸的 JPEG，舊平板也跑得動。
 
-![鎖定畫面主題：時鐘被狗遮住一部分](docs/images/lockscreen.jpg)
+![鎖定畫面主題的玻璃時鐘：後面的山被數字彎折，狗仍擋在前面](docs/images/lockscreen-glass.jpg)
 
 | | |
 |---|---|
 | ![雜誌封面主題](docs/images/cover.jpg) | ![日程主題](docs/images/agenda.jpg) |
-| ![藝廊主題](docs/images/gallery.jpg) | ![鎖定畫面主題，雪山](docs/images/lockscreen-mountain.jpg) |
+| ![藝廊主題](docs/images/gallery.jpg) | ![鎖定畫面主題的實心時鐘](docs/images/lockscreen.jpg) |
 
-<sub>以上都是伺服器的實際輸出，天氣和行程為示範資料。照片來自 Unsplash：[狗](https://unsplash.com/photos/a-dog-sitting-on-a-rock-hsCO65SL9aA)由 [Mario Verduzco](https://unsplash.com/@mario) 拍攝，[人物](https://unsplash.com/photos/a-person-with-the-arms-out--SxIbNqvYKs)由 [Chris Yang](https://unsplash.com/@chrisyangchrisfilm) 拍攝，[雪山](https://unsplash.com/photos/snow-covered-mountain-during-nighttime-ddLiNMqWAOM)由 Tyler Lastovich 拍攝。</sub>
+<sub>以上都是伺服器的實際輸出，天氣和行程為示範資料。照片來自 Unsplash：[狗](https://unsplash.com/photos/a-dog-sitting-on-a-rock-hsCO65SL9aA)由 [Mario Verduzco](https://unsplash.com/@mario) 拍攝，[人物](https://unsplash.com/photos/a-person-with-the-arms-out--SxIbNqvYKs)由 [Chris Yang](https://unsplash.com/@chrisyangchrisfilm) 拍攝。</sub>
 
 > 專案還在早期階段，尚未在各種相框上長期測試。
 
 ## 特色
 
 - **人物遮擋時鐘**：用 BiRefNet 去背，讓主體蓋住部分時鐘，同時確保看得出時間。
+- **玻璃時鐘**：鎖定畫面的數字可以換成玻璃，會折射後面的照片。在「主題」頁的「時鐘樣式」切換。
 - **保留主體的裁切**：依去背和人臉結果決定裁切範圍，裁不下就完整顯示。
 - **7 個主題**：經典、鎖定畫面、雜誌封面、藝廊、日程、電影、夜間。每台相框各自設定。
 - **相容 ImmichFrame**：沿用它的 API，官方 App 可以直接連線，也能匯入原本的 `Settings.json` 或 `Settings.yml`。
@@ -157,4 +158,5 @@ cd apps/admin && bun dev      # 後台開發伺服器，另開一個終端機
 
 - [ImmichFrame](https://github.com/immichFrame/ImmichFrame)：API 與相框 App
 - [BiRefNet](https://github.com/ZhengPeng7/BiRefNet)：去背模型
-- [Noto Sans TC](https://fonts.google.com/noto/specimen/Noto+Sans+TC)：內建字型，SIL OFL 1.1
+- [Inter](https://rsms.me/inter/)：內建歐文字型，SIL OFL 1.1
+- [Noto Sans TC](https://fonts.google.com/noto/specimen/Noto+Sans+TC)：內建中文字型，SIL OFL 1.1

@@ -40,7 +40,7 @@ export function IdentifyOverlay(props: { size: PixelSize; name: string }) {
       >
         <div
           style={{
-            fontFamily: 'Noto Sans TC',
+            fontFamily: 'Inter, Noto Sans TC',
             fontSize: Math.round(s * 0.08),
             fontWeight: 700,
             color: '#ffffff',
@@ -57,7 +57,7 @@ export function IdentifyOverlay(props: { size: PixelSize; name: string }) {
         </div>
         <div
           style={{
-            fontFamily: 'Noto Sans TC',
+            fontFamily: 'Inter, Noto Sans TC',
             fontSize: Math.round(s * 0.03),
             color: '#ffffff',
             backgroundColor: '#000000',

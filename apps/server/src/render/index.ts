@@ -3,6 +3,7 @@ import type { Layout, PixelSize, RenderRequest, RenderResult } from '@cookiefram
 import { identifyOverlay, infoOverlay, themes, type Rect, type RgbaImage, type Theme, type ThemeProps } from '@cookieframe/themes'
 import { encodeJpeg, calibrate } from './encode'
 import { designSize } from './geometry'
+import { renderGlass } from './glass'
 import { chooseCrop, computeLayout, pairTarget } from './layout'
 import { alphaOf, checkOcclusion, type OcclusionStats } from './occlusion'
 import { buildPhotoCanvas, type PhotoCanvas } from './photo'
@@ -111,6 +112,27 @@ function maskedSubject(subject: RgbaImage, box: Rect, ink: Uint8Array, design: P
   return { width: subject.width, height: subject.height, data }
 }
 
+/** Alpha of a placed image united with `under`, as full-canvas RGBA for `maskedSubject`. */
+function onCanvas(img: RgbaImage, box: Rect, design: PixelSize, under: Uint8Array | null): Uint8Array {
+  const out = under ? new Uint8Array(under) : new Uint8Array(design.width * design.height * 4)
+  for (let y = 0; y < box.h; y++)
+    for (let x = 0; x < box.w; x++) {
+      const o = ((y + box.y) * design.width + x + box.x) * 4 + 3
+      out[o] = Math.max(out[o]!, img.data[(y * box.w + x) * 4 + 3]!)
+    }
+  return out
+}
+
+function stackOf(design: PixelSize, children: Layer['node'][], layers: (Layer | null)[]): Layer {
+  return {
+    node: container({
+      style: { display: 'flex', position: 'relative', width: design.width, height: design.height },
+      children: [...children],
+    }),
+    css: layers.flatMap((l) => l?.css ?? []),
+  }
+}
+
 interface OcclusionOutcome {
   reason: string | null
   stats: OcclusionStats | null
@@ -170,14 +192,15 @@ async function planFrame(req: RenderRequest): Promise<FramePlan> {
     meta: req.photo?.meta ?? null,
     clockAnchor: layout?.clockAnchor ?? 'top-center',
   })
-  const [baseLayer, behindLayer, frontLayer] = await Promise.all([
+  const [baseLayer, behindLayer, glassLayer, frontLayer] = await Promise.all([
     toLayer(theme.background(probe)),
     toLayer(theme.behind(probe)),
+    toLayer(theme.glass?.(probe) ?? null),
     toLayer(theme.front(probe)),
   ])
   const base = baseLayer ? await renderRgba(baseLayer, design) : new Uint8Array(design.width * design.height * 4)
   const [behindInk, frontInk] = await Promise.all([
-    behindLayer ? renderRgba(behindLayer, design) : null,
+    (glassLayer ?? behindLayer) ? renderRgba((glassLayer ?? behindLayer)!, design) : null,
     frontLayer ? renderRgba(frontLayer, design) : null,
   ])
   const verdict = occlusion(theme, layout, canvas, behindInk, design)
@@ -218,35 +241,46 @@ export async function inspectFrame(req: RenderRequest): Promise<FrameInspection>
 export async function renderFrame(req: RenderRequest): Promise<RenderResult> {
   const { theme, design, layout, canvas, base, props, occlusion: verdict } = await planFrame(req)
   const occluded = verdict.reason === null
-  const [behind, front, info, identify] = await Promise.all([
+  const [behind, glyphs, front, info, identify] = await Promise.all([
     toLayer(theme.behind(props)),
+    toLayer(theme.glass?.(props) ?? null),
     toLayer(theme.front(props)),
     req.showInfo && req.photo ? toLayer(infoOverlay(design, req.options, req.timeZone, req.photo.meta)) : null,
     req.identify ? toLayer(identifyOverlay(design, req.identify.name)) : null,
   ])
 
   const children = [fill(image({ src: { width: design.width, height: design.height, data: base } }), design)]
-  if (behind) children.push(fill(behind.node, design))
-  if (occluded && behind && canvas?.subject) {
-    const ink = await renderRgba(behind, design)
+  const place = (src: RgbaImage, box: Rect) =>
     children.push(
-      fill(
-        image({
-          src: maskedSubject(canvas.subject, canvas.box, ink, design),
-          style: { position: 'absolute', left: canvas.box.x, top: canvas.box.y, width: canvas.box.w, height: canvas.box.h },
-        }),
-        design,
-      ),
+      fill(image({ src, style: { position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h } }), design),
     )
+  if (behind) children.push(fill(behind.node, design))
+  const ink = behind && occluded ? await renderRgba(behind, design) : null
+  let glassInk: Uint8Array | null = null
+  if (glyphs) {
+    const [backdrop, mask] = await Promise.all([
+      behind ? renderRgba(stackOf(design, children, [behind]), design) : base,
+      renderRgba(glyphs, design),
+    ])
+    const glass = renderGlass({
+      backdrop,
+      glyphs: mask,
+      size: design,
+      inFront: occluded ? canvas!.designMatte : null,
+      emphasis: props.emphasis.behind,
+    })
+    if (glass) {
+      place(glass.image, glass.box)
+      if (occluded) glassInk = onCanvas(glass.image, glass.box, design, ink)
+    }
   }
+  const covered = glassInk ?? ink
+  if (covered && canvas?.subject) place(maskedSubject(canvas.subject, canvas.box, covered, design), canvas.box)
   if (front) children.push(fill(front.node, design))
   if (info) children.push(fill(info.node, design))
   if (identify) children.push(fill(identify.node, design))
 
-  const stack: Layer = {
-    node: container({ style: { display: 'flex', position: 'relative', width: design.width, height: design.height }, children }),
-    css: [behind, front, info, identify].flatMap((l) => l?.css ?? []),
-  }
+  const stack = stackOf(design, children, [behind, front, info, identify])
   const rgba = await renderRgba(stack, design)
   calibrate(rgba, design, req.calibration)
   const jpeg = await encodeJpeg(rgba, design, {

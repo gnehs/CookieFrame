@@ -2,6 +2,9 @@ import { and, eq } from 'drizzle-orm'
 import type { Layout, PixelSize, ThemeId } from '@cookieframe/shared'
 import { schema, type Db } from '../db'
 
+/** Raise when a font or theme change moves the clock; layouts chosen for the old look are then redone. */
+const REVISION = 2
+
 /** Per photo × device size × theme layout decisions (§2.1 step 4), reused on every later render. */
 export class LayoutStore {
   constructor(private readonly db: Db) {}
@@ -12,11 +15,13 @@ export class LayoutStore {
 
   get(assetId: string, size: PixelSize, theme: ThemeId): Layout | null {
     const r = this.db.select().from(schema.layouts).where(this.where(assetId, size, theme)).get()
-    return r ? (JSON.parse(r.layoutJson) as Layout) : null
+    if (!r) return null
+    const { revision, ...layout } = JSON.parse(r.layoutJson) as Layout & { revision?: number }
+    return revision === REVISION ? layout : null
   }
 
   put(assetId: string, size: PixelSize, theme: ThemeId, layout: Layout): void {
-    const row = { assetId, width: size.width, height: size.height, theme, layoutJson: JSON.stringify(layout), updatedAt: new Date() }
+    const row = { assetId, width: size.width, height: size.height, theme, layoutJson: JSON.stringify({ ...layout, revision: REVISION }), updatedAt: new Date() }
     this.db
       .insert(schema.layouts)
       .values(row)
