@@ -17,9 +17,54 @@ permissions:
 
 env:
   IMAGE: ghcr.io/${{ github.repository_owner }}/cookieframe
+  ASSETS: ghcr.io/${{ github.repository_owner }}/cookieframe-assets
+  # With rewrite-timestamp below: equal files give equal layers, even after the build cache is lost.
+  SOURCE_DATE_EPOCH: "0"
 
 jobs:
+  # The model and the CUDA libraries, built only when their inputs change.
+  assets:
+    name: assets (${{ matrix.asset }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - asset: model
+            platforms: linux/amd64,linux/arm64
+          - asset: cuda
+            platforms: linux/amd64
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: find
+        env:
+          TAG: ${{ env.ASSETS }}:${{ matrix.asset }}-${{ hashFiles(format('tools/matting-{0}/**', matrix.asset), '!tools/**/README.md') }}
+        run: |
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if docker buildx imagetools inspect "$TAG"; then echo "exists=true" >> "$GITHUB_OUTPUT"; fi
+      - name: Free disk space
+        if: steps.find.outputs.exists != 'true'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: docker/build-push-action@v7
+        if: steps.find.outputs.exists != 'true'
+        with:
+          context: tools/matting-${{ matrix.asset }}
+          platforms: ${{ matrix.platforms }}
+          outputs: type=image,push=true,rewrite-timestamp=true
+          tags: ${{ steps.find.outputs.tag }}
+      # The Dockerfile's default, for builds outside CI.
+      - if: github.ref_name == github.event.repository.default_branch
+        env:
+          TAG: ${{ steps.find.outputs.tag }}
+        run: docker buildx imagetools create -t "$ASSETS:${{ matrix.asset }}" "$TAG"
+
   build:
+    needs: assets
     name: ${{ matrix.target }}
     runs-on: ubuntu-latest
     strategy:
@@ -39,7 +84,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The model export and the CUDA libraries need more than the runner's free space.
+      # The CUDA libraries need more than the runner's free space.
       - name: Free disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
@@ -76,8 +121,12 @@ jobs:
           file: apps/server/Dockerfile
           target: ${{ matrix.target }}
           platforms: ${{ matrix.platforms }}
-          push: ${{ github.event_name != 'pull_request' }}
+          outputs: type=image,push=${{ github.event_name != 'pull_request' }},rewrite-timestamp=true
+          build-args: |
+            MODEL_IMAGE=${{ env.ASSETS }}:model-${{ hashFiles('tools/matting-model/**', '!tools/**/README.md') }}
+            CUDA_IMAGE=${{ env.ASSETS }}:cuda-${{ hashFiles('tools/matting-cuda/**', '!tools/**/README.md') }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.target }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.target }}
+          # In the registry because the Actions cache drops entries after a week without builds.
+          cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache-${{ matrix.target }}
+          cache-to: ${{ github.event_name != 'pull_request' && format('type=registry,ref={0}:buildcache-{1},mode=max', env.IMAGE, matrix.target) || '' }}

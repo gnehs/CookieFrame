@@ -1,6 +1,6 @@
 # 去背模型匯出
 
-把固定版本的 `ZhengPeng7/BiRefNet-matting` 匯出成 ONNX。Docker 建置時會自動執行，部署的人不需要碰這裡。
+把固定版本的 `ZhengPeng7/BiRefNet-matting` 匯出成 ONNX。這個資料夾有變動時，CI 會重新匯出並發布成 `ghcr.io/gnehs/cookieframe-assets:model`，伺服器映像檔再從那裡複製，部署的人不需要碰這裡。
 
 本機開發要跑真實去背時，先匯出一次：
 

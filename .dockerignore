@@ -8,4 +8,6 @@ models
 **/*.sqlite
 **/.DS_Store
 apps/server/test
+apps/server/test-fixtures
+**/*.test.ts
 apps/frame/test
