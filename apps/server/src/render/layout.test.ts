@@ -87,6 +87,14 @@ describe('subject-aware crops from the matte', () => {
     expect((head.y - crop!.y) / crop!.h).toBeGreaterThan(0.05)
   })
 
+  test('room above the head outweighs more of the body', async () => {
+    // Broad shoulders down to the source bottom: every step up loses a good share of the subject.
+    const shoulders = { rect: { x: 0.05, y: 0.45, w: 0.9, h: 0.55 } }
+    const photo = await syntheticPhoto(1000, 1500, [...figure(0.5, 0.2, 0.15, 1000 / 1500), shoulders])
+    const { crop } = await layout('classic', { width: 900, height: 900 }, photo)
+    expect((0.2 - crop!.y) / crop!.h).toBeGreaterThan(0.05)
+  })
+
   test('a named face and a face-less matte subject are both kept', async () => {
     const face = { box: { x: 0.3, y: 0.2, w: 0.06, h: 0.1 }, personName: '小餅' }
     const photo = await syntheticPhoto(1500, 1000, figure(0.56, 0.25, 0.05, 1.5), [face])

@@ -100,6 +100,9 @@ export const SUBJECT = {
   /** Per crop edge: subject closer to it than `margin` (share of the crop side), scaled 0 … 1. */
   jam: 0.2,
   margin: 0.15,
+  /** Head closer than `headroom` (share of the crop's height) to the top edge, scaled 0 … 1. Outweighs keeping more of the body. */
+  tight: 0.7,
+  headroom: 0.09,
   /** With Immich faces, their share of the focus score; the matte subject gets the rest. */
   faceShare: 0.6,
   /** A crop must keep this much of the head band and of each named face, … */

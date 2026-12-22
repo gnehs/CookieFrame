@@ -4,7 +4,7 @@ import { themes } from '@cookieframe/themes'
 import { schema, type Db } from '../db'
 
 /** Raise when a font, theme or scoring change moves the clock; layouts chosen for the old look are then redone. */
-const REVISION = 3
+const REVISION = 4
 
 /** What a layout was chosen for: the theme, and whether the subject was to rise out of the picture. */
 export type LayoutLook = ThemeId | `${ThemeId}+popOut`

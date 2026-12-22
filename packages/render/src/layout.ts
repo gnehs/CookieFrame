@@ -94,7 +94,7 @@ function rectSum(sat: Float64Array, w: number, x0: number, y0: number, x1: numbe
   return sat[y1 * s + x1]! - sat[y0 * s + x1]! - sat[y1 * s + x0]! + sat[y0 * s + x0]!
 }
 
-/** How a crop treats the subject: shares kept, edges newly slicing it, edges crowding it. */
+/** How a crop treats the subject: shares kept, edges newly slicing it, edges crowding it, no room above the head. */
 function subjectFit(s: Subject, crop: NormRect) {
   const x0 = Math.round(crop.x * s.width)
   const x1 = Math.round((crop.x + crop.w) * s.width)
@@ -125,11 +125,14 @@ function subjectFit(s: Subject, crop: NormRect) {
     cut = Math.max(cut, e.cut())
     if (e.gap >= 0 && e.gap < SUBJECT.margin) jam += 1 - e.gap / SUBJECT.margin
   }
+  const [, , top] = edges
+  const tight = top!.inside && !top!.offSource ? Math.max(0, Math.min(1, 1 - top!.gap / SUBJECT.headroom)) : 0
   return {
     head: rectSum(s.head, s.width, x0, y0, x1, y1) / s.headTotal,
     body: rectSum(s.mass, s.width, x0, y0, x1, y1) / s.total,
     cut,
     jam,
+    tight,
   }
 }
 
@@ -182,7 +185,7 @@ function focusOf(meta: PhotoMeta, subject: Subject | null): Focus {
     }
     const fit = subjectFit(subject, crop)
     const subjectScore =
-      SUBJECT.head * fit.head + SUBJECT.body * fit.body - SUBJECT.cut * fit.cut - SUBJECT.jam * fit.jam
+      SUBJECT.head * fit.head + SUBJECT.body * fit.body - SUBJECT.cut * fit.cut - SUBJECT.jam * fit.jam - SUBJECT.tight * fit.tight
     return {
       score: faceScore === null ? subjectScore : SUBJECT.faceShare * faceScore + (1 - SUBJECT.faceShare) * subjectScore,
       keeps: namedKept && fit.head >= SUBJECT.minHeadKept && fit.body >= SUBJECT.minBodyKept,
