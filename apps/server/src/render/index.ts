@@ -261,7 +261,7 @@ export async function renderFrame(req: RenderRequest): Promise<RenderResult> {
   const [behind, front, info, identify] = await Promise.all([
     toLayer(theme.behind(props)),
     toLayer(theme.front(props)),
-    req.showInfo && req.photo ? toLayer(infoOverlay(design, req.options, req.timeZone, req.photo.meta)) : null,
+    req.showInfo && req.photo ? toLayer(infoOverlay({ size: design, options: req.options, timeZone: req.timeZone, meta: req.photo.meta, clockEdge: layout?.clockAnchor.startsWith('bottom') ? 'bottom' : 'top' })) : null,
     req.identify ? toLayer(identifyOverlay(design, req.identify.name)) : null,
   ])
 

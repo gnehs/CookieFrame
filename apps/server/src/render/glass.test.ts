@@ -8,6 +8,7 @@ const clock: GlassClock = {
   text: '10:01',
   rect: { x: 50, y: 40, w: 800, h: 560 },
   align: 'center',
+  edge: 'top',
   digitWidth: 150,
   height: { min: 200, max: 450 },
   color: '#ffffff',
@@ -107,5 +108,19 @@ describe('glass clock shape', () => {
   test('the height does not change with the digits shown', () => {
     const m = matteBelow(340)
     expect(fitHeight({ ...clock, text: '11:11' }, m)).toBe(fitHeight({ ...clock, text: '20:48' }, m))
+  })
+})
+
+describe('glass clock at the bottom edge', () => {
+  const bottom: GlassClock = { ...clock, edge: 'bottom', rect: { x: 50, y: 0, w: 800, h: 560 } }
+
+  test('keeps its foot in place and grows up until it meets the subject', () => {
+    const matte = new Uint8Array(size.width * size.height)
+    matte.fill(255, 0, size.width * 250)
+    const height = fitHeight(bottom, { data: matte, w: size.width, h: size.height, scale: 1 })
+    expect(height).toBeGreaterThan(300)
+    expect(height).toBeLessThan(bottom.height.max)
+    const { box } = buildTube(bottom, height)
+    expect(box.y + box.h).toBe(560)
   })
 })

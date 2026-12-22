@@ -118,15 +118,16 @@ export function buildTube(clock: GlassClock, height: number): Tube {
   const widths = [...clock.text].map((ch) => (ch === ':' ? colon : W * (ADVANCE[ch] ?? 1)))
   const total = widths.reduce((a, b) => a + b, 0) + gap * (widths.length - 1)
   const { rect } = clock
+  const top = clock.edge === 'top' ? rect.y : rect.y + rect.h - height
   let x = clock.align === 'left' ? rect.x : clock.align === 'right' ? rect.x + rect.w - total : rect.x + (rect.w - total) / 2
-  const tube: Tube = { segments: [], half: s / 2, dots: [], cells: [], box: { x, y: rect.y, w: total, h: height } }
+  const tube: Tube = { segments: [], half: s / 2, dots: [], cells: [], box: { x, y: top, w: total, h: height } }
   ;[...clock.text].forEach((ch, k) => {
     const w = widths[k]!
     if (ch === ':') {
-      for (const y of TUBE.dots) tube.dots.push({ at: [x + w / 2, rect.y + height * y], r: colon / 2 })
+      for (const y of TUBE.dots) tube.dots.push({ at: [x + w / 2, top + height * y], r: colon / 2 })
     } else {
-      tube.cells.push({ x, y: rect.y, w, h: height })
-      const at = ([px, py]: Point): Point => [x + s / 2 + px, rect.y + s / 2 + py]
+      tube.cells.push({ x, y: top, w, h: height })
+      const at = ([px, py]: Point): Point => [x + s / 2 + px, top + s / 2 + py]
       for (const [n, line] of strokes(ch, w - s, height - s, s).entries()) {
         const pts = line.filter((p, i) => i === 0 || Math.hypot(p[0] - line[i - 1]![0], p[1] - line[i - 1]![1]) > 0.01)
         const first = pts[0]!
@@ -246,7 +247,7 @@ export function tubeInk(tube: Tube, size: PixelSize, scale = 1): { ink: Uint8Arr
 }
 
 /**
- * Tallest clock the photo leaves room for: digits grow down until the subject would hide too much of
+ * Tallest clock the photo leaves room for: digits grow away from their edge until the subject would hide too much of
  * them. Uses the digits' boxes rather than their shapes, so the height holds from minute to minute.
  * `matte` covers the canvas at `scale`.
  */
@@ -263,17 +264,20 @@ export function fitHeight(clock: GlassClock, matte: { data: Uint8Array; w: numbe
       return n / Math.max(1, x1 - x0)
     }
   })
-  const y0 = Math.floor(clock.rect.y * matte.scale)
+  const down = clock.edge === 'top'
+  const start = down ? Math.floor(clock.rect.y * matte.scale) : Math.min(matte.h, Math.ceil((clock.rect.y + clock.rect.h) * matte.scale))
+  const room = down ? matte.h - start : start
   const covered = cells.map(() => 0)
   let best = min
-  for (let y = y0; y < matte.h; y++) {
-    const height = (y + 1 - y0) / matte.scale
+  for (let n = 1; n <= room; n++) {
+    const y = down ? start + n - 1 : start - n
+    const height = n / matte.scale
     if (height > max) break
     let sum = 0
     let worst = 0
     rows.forEach((row, k) => {
       covered[k]! += row(y)
-      const share = covered[k]! / (y + 1 - y0)
+      const share = covered[k]! / n
       sum += share / rows.length
       worst = Math.max(worst, share)
     })

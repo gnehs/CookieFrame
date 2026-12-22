@@ -1,5 +1,5 @@
 import {
-  BottomNotification,
+  EdgeNotification,
   EmptyBackground,
   Layer,
   PhotoImg,
@@ -89,7 +89,7 @@ export const classic: Theme = {
             {caption ? <div style={{ fontSize: Math.round(30 * u), fontWeight: 400 }}>{caption}</div> : null}
           </div>
         ) : null}
-        <BottomNotification p={p} bottom={landscape ? m + Math.round(260 * u) : m + Math.round(360 * u)} />
+        <EdgeNotification p={p} bottom={landscape ? m + Math.round(260 * u) : m + Math.round(360 * u)} />
       </Layer>
     )
   },

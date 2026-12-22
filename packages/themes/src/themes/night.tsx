@@ -1,4 +1,4 @@
-import { BottomNotification, Layer, PhotoImg, fullRect, font, marginPx, textColor, unit, weatherText } from '../common'
+import { EdgeNotification, Layer, PhotoImg, fullRect, font, marginPx, textColor, unit, weatherText } from '../common'
 import { clockText, formatDate } from '../format'
 import type { Theme } from '../types'
 
@@ -58,7 +58,7 @@ export const night: Theme = {
             <div style={{ fontSize: Math.round(40 * u), color: DIM }}>{[date, weather].filter(Boolean).join('  ')}</div>
           ) : null}
         </div>
-        <BottomNotification p={p} bottom={m} dim />
+        <EdgeNotification p={p} bottom={m} dim />
       </Layer>
     )
   },

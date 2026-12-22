@@ -71,6 +71,8 @@ export const LAYOUT_WEIGHTS = {
   /** Preference for a centred glass clock, which fits its height to the photo instead of moving aside. */
   glassCentred: 0.7,
   faceUnderClock: 3,
+  /** Per share of the clock lying on the subject. */
+  subjectUnderClock: 1,
   /** Share of sample clock faces that must pass §8.2 for the layout to allow occlusion at all. */
   minPassRate: 0.6,
   /** Penalty per unit of horizontal face offset from the crop centre (0 … 0.5). */

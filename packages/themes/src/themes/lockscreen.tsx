@@ -1,6 +1,6 @@
 import type { CSSProperties } from 'react'
 import {
-  BottomNotification,
+  EdgeNotification,
   EmptyBackground,
   Layer,
   PhotoImg,
@@ -27,15 +27,18 @@ function geometry(p: ThemeProps) {
   const landscape = p.size.width >= p.size.height
   const dateSize = Math.round(46 * u)
   const clockSize = Math.round((landscape ? 300 : 310) * u)
-  const dateTop = m + Math.round(8 * u)
-  const clockTop = dateTop + Math.round(dateSize * 1.35) - Math.round(clockSize * 0.08)
+  /** Distances from `edge`: date first, then the clock. Caption and notification take the other edge. */
+  const dateInset = m + Math.round(8 * u)
+  const clockInset = dateInset + Math.round(dateSize * 1.35) - Math.round(clockSize * 0.08)
+  const [edge, side] = p.clockAnchor.split('-') as ['top' | 'bottom', 'left' | 'center' | 'right']
   const align: CSSProperties =
-    p.clockAnchor === 'top-left'
+    side === 'left'
       ? { left: m, alignItems: 'flex-start' }
-      : p.clockAnchor === 'top-right'
+      : side === 'right'
         ? { right: m, alignItems: 'flex-end' }
         : { left: 0, width: p.size.width, alignItems: 'center' }
-  return { u, m, dateSize, clockSize, dateTop, clockTop, align }
+  const farEdge: 'top' | 'bottom' = edge === 'top' ? 'bottom' : 'top'
+  return { u, m, dateSize, clockSize, dateInset, clockInset, edge, farEdge, side, align }
 }
 
 /** Clear glass needs a photo behind it to be seen at all. */
@@ -46,7 +49,7 @@ function isGlass(p: ThemeProps): boolean {
 function Clock({ p, textShadow }: { p: ThemeProps; textShadow?: string }) {
   const g = geometry(p)
   return (
-    <div style={{ position: 'absolute', top: g.clockTop, display: 'flex', flexDirection: 'column', ...g.align }}>
+    <div style={{ position: 'absolute', [g.edge]: g.clockInset, display: 'flex', flexDirection: 'column', ...g.align }}>
       <div
         style={{
           ...font(p.options),
@@ -79,12 +82,13 @@ export const lockscreen: Theme = {
     if (!p.options.show.clock) return null
     const g = geometry(p)
     const emphasis = maxEmphasis(p.emphasis.behind, p.emphasis.front)
+    const scrim = g.clockInset + Math.round(g.clockSize * 1.25)
     return (
       <Layer size={p.size}>
         <Scrim
-          rect={{ x: 0, y: 0, w: p.size.width, h: g.clockTop + Math.round(g.clockSize * 1.25) }}
+          rect={{ x: 0, y: g.edge === 'top' ? 0 : p.size.height - scrim, w: p.size.width, h: scrim }}
           emphasis={emphasis}
-          from="top"
+          from={g.edge}
         />
         {isGlass(p) ? null : <Clock p={p} textShadow={shadow(p.emphasis.behind, 2 * g.u)} />}
       </Layer>
@@ -94,11 +98,12 @@ export const lockscreen: Theme = {
     if (!isGlass(p)) return null
     const g = geometry(p)
     const digitWidth = Math.round(g.clockSize * 0.5)
-    const top = g.dateTop + Math.round(g.dateSize * 1.65)
+    const inset = g.dateInset + Math.round(g.dateSize * 1.65)
     return {
       text: clockText(p.now, p.timeZone, p.options.hour12).time,
-      rect: { x: g.m, y: top, w: p.size.width - 2 * g.m, h: p.size.height - top },
-      align: p.clockAnchor === 'top-left' ? 'left' : p.clockAnchor === 'top-right' ? 'right' : 'center',
+      rect: { x: g.m, y: g.edge === 'top' ? inset : 0, w: p.size.width - 2 * g.m, h: p.size.height - inset },
+      align: g.side,
+      edge: g.edge,
       digitWidth,
       height: { min: Math.round(digitWidth * 1.6), max: Math.round(Math.min(digitWidth * 4.6, p.size.height * 0.5)) },
       color: textColor(p.options),
@@ -116,10 +121,11 @@ export const lockscreen: Theme = {
       .join('  ')
     const caption = p.options.show.location ? photoCaption(p.meta, p.timeZone) : ''
     const fg = textColor(p.options)
+    const farInset = g.m + Math.round(70 * g.u)
     return (
       <Layer size={p.size}>
         {top ? (
-          <div style={{ position: 'absolute', top: g.dateTop, display: 'flex', flexDirection: 'column', ...g.align }}>
+          <div style={{ position: 'absolute', [g.edge]: g.dateInset, display: 'flex', flexDirection: 'column', ...g.align }}>
             <div
               style={{
                 ...font(p.options),
@@ -139,7 +145,7 @@ export const lockscreen: Theme = {
             style={{
               position: 'absolute',
               left: g.m,
-              bottom: g.m,
+              [g.farEdge]: g.m,
               ...font(p.options),
               fontSize: Math.round(28 * g.u),
               fontWeight: 500,
@@ -150,7 +156,7 @@ export const lockscreen: Theme = {
             {caption}
           </div>
         ) : null}
-        <BottomNotification p={p} bottom={g.m + Math.round(70 * g.u)} />
+        <EdgeNotification p={p} {...(g.farEdge === 'top' ? { top: farInset } : { bottom: farInset })} />
       </Layer>
     )
   },

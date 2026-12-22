@@ -29,7 +29,7 @@ export interface LayoutInput {
   timeZone?: string
 }
 
-const ANCHORS: ClockAnchor[] = ['top-center', 'top-left', 'top-right']
+const ANCHORS: ClockAnchor[] = ['top-center', 'top-left', 'top-right', 'bottom-left', 'bottom-right']
 /** Scoring grid: canvas px per cell. */
 const GRID = 4
 const MATTE_PROBE_LONG_SIDE = 512
@@ -380,20 +380,22 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
       const ink = glass ? glassInk(anchor, matteGrid) : inks.get(anchor)
       let score = base + (glass && anchor === 'top-center' ? LW.glassCentred : 0)
       let passRate = 0
+      let subjectCovered = 0
       if (ink && matteGrid) {
         let sweet = 0
         for (const g of ink.grids) {
           const v = checkOcclusion(g.ink, matteGrid, g.gw, g.gh, glass ? 0 : undefined)
+          subjectCovered += v.stats.overall / ink.grids.length
           if (!v.ok) continue
           passRate += 1 / ink.grids.length
           sweet += (1 - Math.min(1, Math.abs(v.stats.overall - LW.sweetSpot) / LW.sweetSpot)) / ink.grids.length
         }
         score += LW.occlusionPass * passRate + LW.occlusionSweetSpot * sweet
       }
-      // Minutes that fail put the clock on top, so faces under it cost in proportion.
+      // Minutes that fail put the clock on top, so faces and subject under it cost in proportion.
       if (ink?.box && passRate < 1) {
         const covered = faces.reduce((s, f) => s + intersectArea(f, ink.box!) / Math.max(1, f.w * f.h), 0)
-        score -= LW.faceUnderClock * Math.min(1, covered) * (1 - passRate)
+        score -= (LW.faceUnderClock * Math.min(1, covered) + LW.subjectUnderClock * subjectCovered) * (1 - passRate)
       }
       const allowed = passRate >= LW.minPassRate
       if (score > best.score)

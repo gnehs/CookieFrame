@@ -28,7 +28,16 @@ export function infoLines(meta: PhotoMeta, timeZone: string): { text: string; ro
   return out
 }
 
-export function InfoCard(props: { size: PixelSize; options: ThemeOptions; timeZone: string; meta: PhotoMeta }) {
+interface InfoCardProps {
+  size: PixelSize
+  options: ThemeOptions
+  timeZone: string
+  meta: PhotoMeta
+  /** Where the clock is; the card takes the other edge. */
+  clockEdge: 'top' | 'bottom'
+}
+
+export function InfoCard(props: InfoCardProps) {
   const { size, options } = props
   const u = unit(size, options)
   const m = marginPx(size, options)
@@ -42,7 +51,7 @@ export function InfoCard(props: { size: PixelSize; options: ThemeOptions; timeZo
           ...font(options),
           position: 'absolute',
           left: m,
-          bottom: m + Math.round(64 * u),
+          [props.clockEdge === 'bottom' ? 'top' : 'bottom']: m + Math.round(64 * u),
           maxWidth: Math.round(size.width * 0.7),
           display: 'flex',
           flexDirection: 'column',
@@ -72,6 +81,6 @@ export function InfoCard(props: { size: PixelSize; options: ThemeOptions; timeZo
   )
 }
 
-export function infoOverlay(size: PixelSize, options: ThemeOptions, timeZone: string, meta: PhotoMeta) {
-  return <InfoCard size={size} options={options} timeZone={timeZone} meta={meta} />
+export function infoOverlay(props: InfoCardProps) {
+  return <InfoCard {...props} />
 }

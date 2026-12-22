@@ -54,9 +54,10 @@ export interface ThemeProps {
 export interface GlassClock {
   /** Digits and colons only. */
   text: string
-  /** Room for the clock; `y` is the top of the digits. */
+  /** Room for the clock; the digits start at its `edge` and grow towards the other one. */
   rect: Rect
   align: 'left' | 'center' | 'right'
+  edge: 'top' | 'bottom'
   digitWidth: number
   height: { min: number; max: number }
   color: string

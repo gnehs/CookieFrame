@@ -109,3 +109,23 @@ describe('subject-aware crops from the matte', () => {
     expect(contains(crop!, headBox(0.86, 0.12, 0.09, 1))).toBe(true)
   })
 })
+
+describe('clock position (lockscreen)', () => {
+  const size = { width: 960, height: 540 }
+  /** Fills the canvas aspect, so every crop is close to the whole photo. */
+  const at = async (shapes: Shape[], face: NormRect) =>
+    (await layout('lockscreen', size, await syntheticPhoto(1600, 900, shapes, [{ box: face, personName: '' }]))).clockAnchor
+
+  test('moves to the free bottom corner when faces fill the top', async () => {
+    const band = { x: 0, y: 0, w: 1, h: 0.5 }
+    const right = { x: 0.5, y: 0.5, w: 0.5, h: 0.5 }
+    const left = { x: 0, y: 0.5, w: 0.5, h: 0.5 }
+    expect(await at([{ rect: band }, { rect: right }], band)).toBe('bottom-left')
+    expect(await at([{ rect: band }, { rect: left }], band)).toBe('bottom-right')
+  })
+
+  test('stays at the top when the subject is at the bottom', async () => {
+    const low = { x: 0, y: 0.55, w: 1, h: 0.45 }
+    expect(await at([{ rect: low }], low)).toMatch(/^top-/)
+  })
+})

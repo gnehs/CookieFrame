@@ -188,8 +188,8 @@ export function NotificationCard(props: {
   )
 }
 
-/** Bottom-centred notification placement shared by the photo themes. */
-export function BottomNotification(props: { p: ThemeProps; bottom: number; dim?: boolean }) {
+/** Centred notification at a distance from the bottom or top edge, shared by the photo themes. */
+export function EdgeNotification(props: { p: ThemeProps; dim?: boolean } & ({ bottom: number } | { top: number })) {
   const { p } = props
   if (!p.notification) return null
   const u = unit(p.size, p.options)
@@ -200,7 +200,7 @@ export function BottomNotification(props: { p: ThemeProps; bottom: number; dim?:
       style={{
         position: 'absolute',
         left: Math.round((p.size.width - width) / 2),
-        bottom: props.bottom,
+        ...('top' in props ? { top: props.top } : { bottom: props.bottom }),
         width,
         display: 'flex',
       }}

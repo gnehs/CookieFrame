@@ -1,5 +1,5 @@
 import {
-  BottomNotification,
+  EdgeNotification,
   EmptyBackground,
   Layer,
   PhotoImg,
@@ -148,7 +148,7 @@ export const cover: Theme = {
           {taken ? <div style={{ fontSize: Math.round(28 * g.u), fontWeight: 400, letterSpacing: 2 * g.u }}>{`攝於 ${taken}`}</div> : null}
           {weather ? <div style={{ fontSize: Math.round(28 * g.u), fontWeight: 400 }}>{weather}</div> : null}
         </div>
-        <BottomNotification p={p} bottom={g.m + Math.round(220 * g.u)} />
+        <EdgeNotification p={p} bottom={g.m + Math.round(220 * g.u)} />
       </Layer>
     )
   },

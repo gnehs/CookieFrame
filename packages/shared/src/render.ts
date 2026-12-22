@@ -46,7 +46,7 @@ export interface PreparedPhoto {
   matte: Uint8Array | null
 }
 
-export type ClockAnchor = 'top-center' | 'top-left' | 'top-right'
+export type ClockAnchor = 'top-center' | 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
 
 /** Per photo × device × theme decision; cached in the `layouts` table. */
 export interface Layout {

@@ -2,8 +2,8 @@ import { and, eq } from 'drizzle-orm'
 import type { Layout, PixelSize, ThemeId } from '@cookieframe/shared'
 import { schema, type Db } from '../db'
 
-/** Raise when a font or theme change moves the clock; layouts chosen for the old look are then redone. */
-const REVISION = 2
+/** Raise when a font, theme or scoring change moves the clock; layouts chosen for the old look are then redone. */
+const REVISION = 3
 
 /** Per photo × device size × theme layout decisions (§2.1 step 4), reused on every later render. */
 export class LayoutStore {
