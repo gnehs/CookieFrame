@@ -142,6 +142,18 @@ describe('glass clock', () => {
   })
 })
 
+describe('bubble clock in glass', () => {
+  test('lets the photo through and falls back to solid without one', async () => {
+    const req = baseRequest('bubble', { width: 960, height: 540 })
+    const glass = { ...req.options, clockStyle: 'glass' as const }
+    req.photo = await loadPhoto('person-landscape')
+    await expectMatchesBaseline('bubble-glass-960x540', (await renderFrame({ ...req, options: glass })).jpeg)
+    req.photo = null
+    const solid = await renderFrame(req)
+    expect(Buffer.from((await renderFrame({ ...req, options: glass })).jpeg).equals(Buffer.from(solid.jpeg))).toBe(true)
+  })
+})
+
 describe('approval screen', () => {
   test('shows the code and never the photo', async () => {
     const req = baseRequest('lockscreen', { width: 960, height: 540 })

@@ -2,7 +2,7 @@ import { platform } from '#platform'
 import { container, image } from 'takumi-js/helpers'
 import type { Layout, NormRect, PixelSize, RenderRequest } from '@cookieframe/shared'
 import { approvalScreen, identifyOverlay, infoOverlay, themes, type Rect, type RgbaImage, type Theme, type ThemeProps } from '@cookieframe/themes'
-import { bubbleInk, buildBubble, renderBubble } from './bubble'
+import { bubbleInk, buildBubble, renderBubble, renderBubbleGlass } from './bubble'
 import { calibrate } from './calibrate'
 import { designSize, growUp, pairTarget, roomAbove } from './geometry'
 import { renderGlass } from './glass'
@@ -221,7 +221,7 @@ function drawnClock(theme: Theme, props: ThemeProps, base: Uint8Array, matte: Ui
   // Colours come from where the widest time would stand, so they hold from minute to minute.
   const tones = tonesFor(base, size, buildBubble({ ...spec, text: '00:00' }).box, spec.color)
   const { ink, glyphs } = bubbleInk(bubble, size)
-  return { ink: solid(ink, tones.first), overallMin: 0, glyphs, draw: ({ backdrop, emphasis }) => renderBubble({ backdrop, emphasis, bubble, tones, size }) }
+  return { ink: solid(ink, tones.first), overallMin: 0, glyphs, draw: (o) => (spec.glass ? renderBubbleGlass : renderBubble)({ ...o, bubble, tones, size }) }
 }
 
 interface FramePlan {

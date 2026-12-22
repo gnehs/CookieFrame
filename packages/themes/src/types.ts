@@ -76,6 +76,8 @@ export interface BubbleClock {
   align: 'left' | 'right'
   edge: 'top' | 'bottom'
   height: number
+  /** Coloured glass instead of solid colour. */
+  glass: boolean
   /** A colour to build the digits' tones from; `auto` takes one from the photo. */
   color: string
 }

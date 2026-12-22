@@ -37,6 +37,8 @@ export const bubble: Theme = {
       align: g.side,
       edge: g.edge,
       height: g.height,
+      // Glass needs a photo behind it to be seen at all.
+      glass: p.options.clockStyle === 'glass' && p.photo !== null,
       color: p.options.color,
     }
   },

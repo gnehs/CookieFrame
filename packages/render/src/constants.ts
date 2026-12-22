@@ -200,3 +200,11 @@ export const BUBBLE_COLOUR = {
   lift: 0.17,
   step: 0.13,
 } as const
+
+/** The bubble clock in glass: coloured by the photo, so it takes more tint than the clear lock-screen clock. */
+export const BUBBLE_GLASS = {
+  digits: { milk: 0.58, milkEdge: 0.7, milkMax: 0.8, contrast: 2.4, bendZone: 0.4, bendReach: 1.5, rim: 0.05 },
+  dots: { milk: 0.5, milkEdge: 0.62, milkMax: 0.5, contrast: 1, bendZone: 0.4, bendReach: 0.4, rim: 0.05 },
+  outline: 0.28,
+  outlineWidth: 0.07,
+} as const

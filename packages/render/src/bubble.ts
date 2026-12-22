@@ -1,7 +1,8 @@
 import type { PixelSize } from '@cookieframe/shared'
 import type { BubbleClock, Emphasis, Rect, RgbaImage } from '@cookieframe/themes'
 import { blur } from './blur'
-import { BUBBLE as B } from './constants'
+import { BUBBLE as B, BUBBLE_GLASS as G } from './constants'
+import { pane, planesBehind } from './glass'
 import type { Tones } from './palette'
 import { tubeField, type Tube } from './tube'
 
@@ -211,6 +212,50 @@ export function renderBubble({ backdrop, bubble, tones, size, emphasis }: Bubble
       const v = colour[c]![i]! * (1 - dot) + frosted * dot
       data[i * 4 + c] = Math.round((v * on) / alpha)
     }
+    data[i * 4 + 3] = Math.round(alpha * 255)
+  }
+  return { image: { width: w, height: h, data }, box }
+}
+
+/**
+ * The same clock in coloured glass. Each layer is a pane over the one before it, so where digits
+ * overlap the front one bends the edge of the digit behind.
+ */
+export function renderBubbleGlass(input: BubbleInput & { inFront: Uint8Array | null }): { image: RgbaImage; box: Rect } {
+  const { backdrop, bubble, tones, size, emphasis, inFront } = input
+  const thick = bubble.layers[0].half * 2
+  const reach = Math.ceil(bubble.box.h * B.shadowBlur * 3)
+  const parts = [...bubble.layers, bubble.dots]
+  const fields = parts.map((t) => tubeField(t, size, reach))
+  const { box } = fields[0]!
+  const { w, h } = box
+  const n = w * h
+  let seen = planesBehind(backdrop, inFront, size, box, thick)
+  const solid = new Float32Array(n)
+  parts.forEach((part, k) => {
+    const { depth } = fields[k]!
+    const dots = part === bubble.dots
+    const under = dots ? seen.map((p) => blur(p, w, h, bubble.box.h * B.frost)) : seen
+    const face = pane(under, fields[k]!, dots ? [255, 255, 255] : k === 0 ? tones.first : tones.second, part.half * 2, dots ? G.dots : G.digits)
+    // A line of shade outside each pane keeps it apart from the one behind.
+    const line = Math.max(1, thick * G.outlineWidth)
+    seen = seen.map((p, c) =>
+      p.map((v, i) => {
+        const a = cover(depth[i]!)
+        const shade = solid[i]! * G.outline * Math.exp(-Math.max(0, -depth[i]!) / line)
+        return v * (1 - shade) * (1 - a) + face[c]![i]! * a
+      }),
+    )
+    for (let i = 0; i < n; i++) solid[i] = Math.max(solid[i]!, cover(depth[i]!))
+  })
+  const shade = blur(solid, w, h, bubble.box.h * B.shadowBlur)
+  const data = new Uint8Array(n * 4)
+  for (let i = 0; i < n; i++) {
+    const on = solid[i]!
+    const alpha = on + shade[i]! * B.shadow[emphasis] * (1 - on)
+    if (alpha <= 0) continue
+    // `seen` already holds the photo under a soft edge, so only the covered share is taken from it.
+    for (let c = 0; c < 3; c++) data[i * 4 + c] = Math.max(0, Math.min(255, Math.round((seen[c]![i]! * on) / alpha)))
     data[i * 4 + 3] = Math.round(alpha * 255)
   }
   return { image: { width: w, height: h, data }, box }

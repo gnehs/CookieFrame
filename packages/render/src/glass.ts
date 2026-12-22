@@ -3,7 +3,7 @@ import type { Emphasis, Rect, RgbaImage } from '@cookieframe/themes'
 import { blur } from './blur'
 import { GLASS } from './constants'
 import { luminanceOf } from './tone'
-import { tubeField, type Tube } from './tube'
+import { tubeField, type Tube, type TubeField } from './tube'
 
 /**
  * Fills covered pixels from their surroundings (push-pull pyramid). Glass behind the subject must
@@ -56,8 +56,19 @@ function bilinear(p: Float32Array, w: number, h: number, x: number, y: number): 
   )
 }
 
-/** White needed over the photo for the tube to stand out, whatever the photo's brightness. */
-function milkFor(planes: Float32Array[], depth: Float32Array, tint: number[]): number {
+/** What makes one kind of glass differ from another; lengths are shares of the tube's thickness. */
+export interface Glass {
+  milk: number
+  milkEdge: number
+  milkMax: number
+  contrast: number
+  bendZone: number
+  bendReach: number
+  rim: number
+}
+
+/** Tint needed over the photo for the tube to stand out, whatever the photo's brightness. */
+function milkFor(planes: Float32Array[], depth: Float32Array, tint: number[], glass: Glass): number {
   const mean = [0, 0, 0]
   let n = 0
   for (let i = 0; i < depth.length; i++) {
@@ -67,12 +78,59 @@ function milkFor(planes: Float32Array[], depth: Float32Array, tint: number[]): n
   }
   for (let c = 0; c < 3; c++) mean[c]! /= Math.max(1, n)
   const under = luminanceOf(mean)
-  let milk: number = GLASS.milk
-  for (; milk < GLASS.milkMax; milk += 0.02) {
+  let milk = glass.milk
+  for (; milk < glass.milkMax; milk += 0.02) {
     const face = luminanceOf(mean.map((v, c) => v + (tint[c]! - v) * milk))
-    if ((Math.max(face, under) + 0.05) / (Math.min(face, under) + 0.05) >= GLASS.contrast) break
+    if ((Math.max(face, under) + 0.05) / (Math.min(face, under) + 0.05) >= glass.contrast) break
   }
   return milk
+}
+
+/** The pixels of `box` as float planes, with the subject standing in front filled in from around it. */
+export function planesBehind(backdrop: Uint8Array, inFront: Uint8Array | null, size: PixelSize, box: Rect, thick: number): Float32Array[] {
+  const { w, h } = box
+  const planes = [new Float32Array(w * h), new Float32Array(w * h), new Float32Array(w * h)]
+  const covered = inFront ? new Float32Array(w * h) : null
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const s = (y + box.y) * size.width + x + box.x
+      const i = y * w + x
+      for (let c = 0; c < 3; c++) planes[c]![i] = backdrop[s * 4 + c]!
+      if (covered) covered[i] = inFront![s]! / 255
+    }
+  if (!covered) return planes
+  // Grown a little, so the matte's soft edge does not leave a fringe of the subject behind.
+  const grown = blur(covered, w, h, Math.max(1.5, thick * 0.15)).map((v) => Math.min(1, v * 4))
+  return inpaint(planes, grown, w, h)
+}
+
+/** Colour of the glass where the tube is, seen over `planes`; those pixels outside it stay as they are. */
+export function pane(planes: Float32Array[], field: TubeField, tint: number[], thick: number, glass: Glass): Float32Array[] {
+  const { box, depth, nx, ny } = field
+  const { w, h } = box
+  const milk = milkFor(planes, depth, tint, glass)
+  const milkEdge = milk + glass.milkEdge - glass.milk
+  const rim = Math.max(GLASS.rimMinPx, thick * glass.rim)
+  const zone = thick * glass.bendZone
+  const out = planes.map((p) => p.slice())
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x
+      if (depth[i]! <= -0.5) continue
+      const inside = Math.max(0, depth[i]!)
+      const edge = Math.max(0, 1 - inside / zone)
+      const bend = thick * glass.bendReach * edge ** 3
+      const line = Math.exp(-(((inside - rim * 0.6) / rim) ** 2))
+      const lit = line * (GLASS.rimFlat + (GLASS.rimSide - GLASS.rimFlat) * Math.abs(nx[i]!) ** 1.5)
+      const veil = milk + (milkEdge - milk) * edge
+      for (let c = 0; c < 3; c++) {
+        const far = bend * GLASS.dispersion[c]!
+        let v = bilinear(planes[c]!, w, h, x + nx[i]! * far, y + ny[i]! * far)
+        v += (tint[c]! - v) * veil
+        out[c]![i] = v + (255 - v) * lit
+      }
+    }
+  return out
 }
 
 export interface GlassInput {
@@ -96,61 +154,24 @@ export function renderGlass(input: GlassInput): { image: RgbaImage; box: Rect } 
   const { backdrop, tube, tint, size } = input
   const thick = tube.half * 2
   const reach = Math.max(4, thick * GLASS.reach)
-  const { box, depth, nx, ny } = tubeField(tube, size, reach)
+  const field = tubeField(tube, size, reach)
+  const { box, depth } = field
   const { w, h } = box
-
-  let planes = [new Float32Array(w * h), new Float32Array(w * h), new Float32Array(w * h)]
-  const covered = input.inFront ? new Float32Array(w * h) : null
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const s = (y + box.y) * size.width + x + box.x
-      const i = y * w + x
-      for (let c = 0; c < 3; c++) planes[c]![i] = backdrop[s * 4 + c]!
-      if (covered) covered[i] = input.inFront![s]! / 255
-    }
-  if (covered) {
-    // Grown a little, so the matte's soft edge does not leave a fringe of the subject behind.
-    const grown = blur(covered, w, h, Math.max(1.5, thick * 0.15)).map((v) => Math.min(1, v * 4))
-    planes = inpaint(planes, grown, w, h) as typeof planes
-  }
-
-  const milk = milkFor(planes, depth, tint)
-  const milkEdge = milk + GLASS.milkEdge - GLASS.milk
+  const face = pane(planesBehind(backdrop, input.inFront, size, box, thick), field, tint, thick, GLASS)
   const rim = Math.max(GLASS.rimMinPx, thick * GLASS.rim)
-  const zone = thick * GLASS.bendZone
   const outline = GLASS.outline[input.emphasis]
   const shadow = GLASS.shadow[input.emphasis]
   const data = new Uint8Array(w * h * 4)
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x
-      const d = depth[i]!
-      if (d < -reach) continue
-      const o = i * 4
-      const a = Math.max(0, Math.min(1, d + 0.5))
-      const away = Math.max(0, -d)
-      const fade = Math.max(0, 1 - away / reach)
-      const dark = Math.min(1, outline * Math.exp(-away / (rim * 1.3)) + shadow * fade * fade)
-      if (a === 0) {
-        data[o + 3] = Math.round(dark * 255)
-        continue
-      }
-      const inside = Math.max(0, d)
-      const edge = Math.max(0, 1 - inside / zone)
-      const bend = thick * GLASS.bendReach * edge ** 3
-      const side = Math.abs(nx[i]!)
-      const line = Math.exp(-(((inside - rim * 0.6) / rim) ** 2))
-      const lit = line * (GLASS.rimFlat + (GLASS.rimSide - GLASS.rimFlat) * side ** 1.5)
-      const veil = milk + (milkEdge - milk) * edge
-      const out = a + dark * (1 - a)
-      for (let c = 0; c < 3; c++) {
-        const far = bend * GLASS.dispersion[c]!
-        let v = bilinear(planes[c]!, w, h, x + nx[i]! * far, y + ny[i]! * far)
-        v += (tint[c]! - v) * veil
-        v += (255 - v) * lit
-        data[o + c] = Math.max(0, Math.min(255, Math.round((v * a) / out)))
-      }
-      data[o + 3] = Math.round(out * 255)
-    }
+  for (let i = 0; i < w * h; i++) {
+    const d = depth[i]!
+    if (d < -reach) continue
+    const a = Math.max(0, Math.min(1, d + 0.5))
+    const away = Math.max(0, -d)
+    const fade = Math.max(0, 1 - away / reach)
+    const dark = Math.min(1, outline * Math.exp(-away / (rim * 1.3)) + shadow * fade * fade)
+    const out = a + dark * (1 - a)
+    if (a > 0) for (let c = 0; c < 3; c++) data[i * 4 + c] = Math.max(0, Math.min(255, Math.round((face[c]![i]! * a) / out)))
+    data[i * 4 + 3] = Math.round(out * 255)
+  }
   return { image: { width: w, height: h, data }, box }
 }
