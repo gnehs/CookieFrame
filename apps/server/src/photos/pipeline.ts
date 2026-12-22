@@ -5,7 +5,7 @@ import type { Account } from '../library/accounts'
 import type { PhotoAnalyzer } from '../library/filters'
 import type { Candidate } from '../library/selector'
 import { isVideo, type Asset, type Face } from '../library/types'
-import { CROP_ZOOMS } from '../render/constants'
+import { CROP_ZOOMS } from '@cookieframe/render/constants'
 import type { MattingService } from './matting'
 import { sharpestFrame } from './video'
 

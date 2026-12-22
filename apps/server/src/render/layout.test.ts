@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import sharp from 'sharp'
 import { ThemeOptions, type PhotoFace, type NormRect, type PreparedPhoto, type ThemeId } from '@cookieframe/shared'
-import { chooseCrop, computeLayout } from './layout'
+import { chooseCrop, computeLayout } from '@cookieframe/render/layout'
 
 /** Matte shapes in normalised source coordinates. */
 type Shape = { circle: [cx: number, cy: number, r: number] } | { rect: NormRect }

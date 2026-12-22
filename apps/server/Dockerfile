@@ -18,6 +18,7 @@ COPY package.json bun.lock ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/immich/package.json packages/immich/
 COPY packages/themes/package.json packages/themes/
+COPY packages/render/package.json packages/render/
 COPY apps/server/package.json apps/server/
 COPY apps/frame/package.json apps/frame/
 COPY apps/admin/package.json apps/admin/
@@ -35,11 +36,12 @@ COPY package.json bun.lock ./
 COPY packages/shared/package.json packages/shared/
 COPY packages/immich/package.json packages/immich/
 COPY packages/themes/package.json packages/themes/
+COPY packages/render/package.json packages/render/
 COPY apps/server/package.json apps/server/
 COPY apps/frame/package.json apps/frame/
 COPY apps/admin/package.json apps/admin/
 RUN bun install --frozen-lockfile --filter '@cookieframe/admin'
-COPY packages/shared packages/shared
+COPY packages packages
 COPY apps/admin apps/admin
 RUN cd apps/admin && bun run build
 

@@ -265,9 +265,25 @@ describe('/api/Admin/Preview', () => {
     expect(h!.services.devices.get(toDeviceId('d5'))!.settings.themeOptions.fontScale).toBe(1)
   })
 
+  test('hands the page a scene and the fonts to draw it with', async () => {
+    await boot()
+    await checkIn('d6')
+    const r = await send('POST', '/api/Admin/Preview/Scene', { deviceId: 'd6', assetId: uuid(2), width: 480, height: 300 })
+    expect(r.status).toBe(200)
+    const form = await r.formData()
+    const scene = JSON.parse(String(form.get('scene')))
+    expect(scene.assetId).toBe(uuid(2))
+    expect(scene.photo.assetId).toBe(uuid(2))
+    expect((form.get('photo') as Blob).size).toBeGreaterThan(0)
+    const font = await get('/api/Admin/Preview/Fonts/Inter-VF.ttf')
+    expect(font.status).toBe(200)
+    expect((await get('/api/Admin/Preview/Fonts/..%2Fpackage.json')).status).toBe(404)
+  })
+
   test('rejects an unknown device or photo and bad input', async () => {
     await boot()
     expect((await send('POST', '/api/Admin/Preview', { deviceId: 'ghost' })).status).toBe(404)
+    expect((await send('POST', '/api/Admin/Preview/Scene', { deviceId: 'ghost', width: 480, height: 300 })).status).toBe(404)
     expect((await send('POST', '/api/Admin/Preview', { theme: 'bogus' })).status).toBe(400)
     expect((await send('POST', '/api/Admin/Preview', { maxEdge: 5 })).status).toBe(400)
   })

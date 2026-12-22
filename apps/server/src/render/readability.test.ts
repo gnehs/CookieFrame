@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { OCCLUSION } from './constants'
+import { OCCLUSION } from '@cookieframe/render/constants'
 import { baseRequest, FIXED_NOW, loadPhoto, type FixtureName } from '../../test-fixtures/fixtures'
 import { computeLayout, inspectFrame } from './index'
 

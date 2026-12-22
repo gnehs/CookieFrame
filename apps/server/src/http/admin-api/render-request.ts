@@ -1,8 +1,8 @@
-import { DeviceSettings, PanelCalibration, ThemeId, ThemeOptions, toDeviceId, type PixelSize, type RenderRequest } from '@cookieframe/shared'
+import { DeviceSettings, PanelCalibration, ThemeId, ThemeOptions, toDeviceId, type PixelSize, type CalendarEvent, type PreparedPhoto, type RenderRequest, type WeatherInfo } from '@cookieframe/shared'
 import { z } from 'zod'
-import { renderSize } from '../../devices/service'
+import { renderSize, type Device } from '../../devices/service'
 import type { Candidate } from '../../library/selector'
-import { designSize, hasRoomForPair } from '../../render/geometry'
+import { designSize, hasRoomForPair } from '@cookieframe/render/geometry'
 import type { Services } from '../../services'
 
 const DEFAULT_SIZE: PixelSize = { width: 1920, height: 1080 }
@@ -38,9 +38,52 @@ export async function candidateFor(s: Services, assetId: string): Promise<Candid
   return { asset: await account.client.getAsset(assetId), account }
 }
 
+export const SceneBody = z.object({
+  deviceId: z.string(),
+  assetId: z.string().optional(),
+  /** Pick another photo instead of the one the device shows. */
+  another: z.boolean().default(false),
+  /** Canvas the photo has to fill, after rotation. */
+  width: z.number().int().positive().max(8000),
+  height: z.number().int().positive().max(8000),
+})
+
+/** Everything in a frame that does not come from the device's settings. */
+export interface Scene {
+  assetId: string | null
+  photo: PreparedPhoto | null
+  /** The second portrait the device shows beside `photo`, if any. */
+  pairedPhoto: PreparedPhoto | null
+  timeZone: string
+  weather: WeatherInfo | null
+  events: CalendarEvent[]
+}
+
+/** The photo is the explicit one, else what the device shows now, else a fresh pick. */
+export async function loadScene(
+  s: Services,
+  o: { device: Device | null; assetId?: string; another?: boolean; canvas: PixelSize; pair: boolean },
+): Promise<Scene> {
+  const shown = o.device ? s.scheduler.status(o.device.id) : null
+  const pick = () => s.selector.pickNext('admin-preview', { maxDraws: 10 }).catch(() => null)
+  const candidate = o.assetId
+    ? await candidateFor(s, o.assetId)
+    : shown?.assetId && !o.another
+      ? await candidateFor(s, shown.assetId).catch(() => null)
+      : await pick()
+  const photo = candidate ? await s.pipeline.prepare(candidate, o.canvas) : null
+  const pairedId = o.pair && candidate?.asset.id === shown?.assetId ? shown?.pairedAssetId : null
+  const paired = pairedId ? await candidateFor(s, pairedId).catch(() => null) : null
+  const [pairedPhoto, weather, events] = await Promise.all([
+    paired ? s.pipeline.prepare(paired, o.canvas).catch(() => null) : null,
+    s.weather.forRender().catch(() => null),
+    s.calendar.forRender().catch(() => []),
+  ])
+  return { assetId: candidate?.asset.id ?? null, photo, pairedPhoto, timeZone: s.config.timeZone, weather, events }
+}
+
 /**
  * The RenderRequest the scheduler would build for this device, with the admin's overrides on top.
- * The photo is the explicit one, else what the device shows now, else a fresh pick.
  */
 export async function buildRenderRequest(s: Services, body: PreviewBody): Promise<{ req: RenderRequest; assetId: string | null }> {
   const device = body.deviceId ? s.devices.get(toDeviceId(body.deviceId)) : (s.devices.list()[0] ?? null)
@@ -54,27 +97,15 @@ export async function buildRenderRequest(s: Services, body: PreviewBody): Promis
     if (k < 1) size = { width: Math.max(2, Math.round(size.width * k)), height: Math.max(2, Math.round(size.height * k)) }
   }
 
-  const shown = device ? s.scheduler.status(device.id) : null
-  const shownId = shown?.assetId
-  const candidate = body.assetId
-    ? await candidateFor(s, body.assetId)
-    : shownId
-      ? await candidateFor(s, shownId).catch(() => null)
-      : await s.selector.pickNext('admin-preview', { maxDraws: 10 }).catch(() => null)
-
   const theme = body.theme ?? settings.theme
   const options = body.options ?? settings.themeOptions
   const canvas = designSize(size, rotation)
-  const photo = candidate ? await s.pipeline.prepare(candidate, canvas) : null
-  const pairedId = candidate?.asset.id === shownId && hasRoomForPair(theme, canvas, options) ? shown?.pairedAssetId : null
-  const paired = pairedId ? await candidateFor(s, pairedId).catch(() => null) : null
-  const pairedPhoto = paired ? await s.pipeline.prepare(paired, canvas).catch(() => null) : null
+  const { assetId, photo, pairedPhoto, timeZone, weather, events } = await loadScene(s, { device, assetId: body.assetId, canvas, pair: hasRoomForPair(theme, canvas, options) })
   if (body.matte === false) for (const p of [photo, pairedPhoto]) if (p) p.matte = null
 
   const at = body.at ? new Date(body.at) : new Date()
-  const [weather, events] = await Promise.all([s.weather.forRender().catch(() => null), s.calendar.forRender().catch(() => [])])
   return {
-    assetId: candidate?.asset.id ?? null,
+    assetId,
     req: {
       size,
       rotation,
@@ -82,7 +113,7 @@ export async function buildRenderRequest(s: Services, body: PreviewBody): Promis
       options,
       calibration: body.calibration ?? settings.calibration,
       now: at,
-      timeZone: s.config.timeZone,
+      timeZone,
       photo,
       pairedPhoto,
       layout: null,

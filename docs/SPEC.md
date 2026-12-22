@@ -115,6 +115,7 @@ cookieframe/
 │  └─ frame/      # 相框頁
 ├─ packages/
 │  ├─ themes/     # Takumi 主題
+│  ├─ render/     # 版面、遮擋、合成；伺服器與後台共用
 │  ├─ immich/     # v3 / v4 adapter
 │  └─ shared/     # 型別與設定 schema
 ├─ tools/
@@ -125,7 +126,7 @@ cookieframe/
 
 ### 3.2 主題元件限制
 
-主題是在伺服器執行一次的純函式。不可使用 `useState`、`useEffect`、事件或 shadcn/ui 元件，資料一律由 props 傳入。
+主題是畫一次就結束的純函式，在伺服器和後台的 Web Worker 都會執行。不可使用 `useState`、`useEffect`、事件或 shadcn/ui 元件，資料一律由 props 傳入。
 
 ---
 
@@ -526,15 +527,19 @@ CookieFrame:
 | 頁面 | 功能 |
 |---|---|
 | 總覽 | 相框狀態、目前畫面、錯誤提示 |
-| 裝置 | 解析度、主題、夜間時段、校色、上一張、下一張、暫停、識別 |
+| 相框 | 主題、文字、夜間時段、解析度、校色，邊改邊看即時預覽；上一張、下一張、暫停、識別 |
 | 照片來源 | 用縮圖挑相簿、人物、標籤，顯示符合張數 |
-| 主題 | 調整後立即顯示伺服器畫好的預覽 |
 | 景深檢查 | 顯示遮罩、是否遮擋與原因，可停用或重算 |
 | 過濾 | 被排除的照片與原因 |
 | 通知 | 測試通知、權杖、圖片主機白名單 |
 | 系統 | Immich 版本與權限、去背狀態、快取、佇列、設定匯出 |
 
-預覽一律顯示伺服器輸出的圖，不在瀏覽器重畫，因為 Takumi 與 Chrome 支援的 CSS 不同。
+預覽由瀏覽器即時重畫，但用的是和伺服器同一套 `packages/render`，不是用 HTML 仿製，因為 Takumi 與 Chrome 支援的 CSS 不同。兩邊只有 `#platform` 不同：伺服器用 sharp 與原生 Takumi，瀏覽器用 Canvas 解碼與 Takumi WASM，在 Web Worker 執行。
+
+- `POST /api/Admin/Preview/Scene` 回傳照片、遮罩、天氣和行程；`GET /api/Admin/Preview/Fonts/{file}` 回傳字型。WASM 約 4 MB、字型約 13 MB，瀏覽器會快取。
+- 拖曳時先畫小圖並沿用原本的裁切，停手後才重排版面並畫完整尺寸。
+- 引擎載入前，或瀏覽器無法執行時，改用 `POST /api/Admin/Preview` 的伺服器輸出。
+- 預覽不含 JPEG 壓縮的失真。
 
 夜間可選擇呼叫官方 Android App 的本機端點 `http://相框IP:53287/brightness` 降低背光。需在後台填入相框位址。
 

@@ -10,10 +10,14 @@ export const framePath = (d: Pick<DeviceDto, 'id' | 'frameId'>) => (d.frameId ? 
 export const frameTransition = (id: string): CSSProperties => ({ viewTransitionName: `frame-${id}` })
 
 /** A physical frame around whatever is on its screen. Its width comes from the caller, its height from `ratio`. */
-export function Bezel({ ratio, glow, className, style, children }: { ratio: number; glow?: string; className?: string; style?: CSSProperties; children: ReactNode }) {
+export function Bezel({ ratio, glow, className, style, children }: { ratio: number; glow?: ReactNode; className?: string; style?: CSSProperties; children: ReactNode }) {
   return (
     <div className={cn('relative w-full', className)} style={style}>
-      {glow && <img src={glow} alt="" aria-hidden className="pointer-events-none absolute inset-0 hidden size-full scale-105 in-[.wall]:block opacity-45 blur-2xl" />}
+      {glow && (
+        <div aria-hidden className="pointer-events-none absolute inset-0 hidden scale-105 opacity-45 blur-2xl in-[.wall]:block *:size-full">
+          {glow}
+        </div>
+      )}
       <div className="frame-bezel relative rounded-[0.4rem] p-[clamp(0.3rem,1.6%,0.6rem)]">
         <div className="relative overflow-hidden rounded-[0.15rem] bg-black" style={{ aspectRatio: ratio }}>
           {children}
@@ -27,7 +31,7 @@ export function Bezel({ ratio, glow, className, style, children }: { ratio: numb
 export function DeviceFrame({ device, className, style }: { device: DeviceDto; className?: string; style?: CSSProperties }) {
   const { data: url } = useBlobUrl(framePath(device), device.frameId)
   return (
-    <Bezel ratio={frameRatio(device)} glow={url} className={className} style={{ ...frameTransition(device.id), ...style }}>
+    <Bezel ratio={frameRatio(device)} glow={url && <img src={url} alt="" />} className={className} style={{ ...frameTransition(device.id), ...style }}>
       {url ? (
         <img key={url} src={url} alt={`${deviceName(device)}目前的畫面`} className="screen-in absolute inset-0 size-full object-cover" />
       ) : (

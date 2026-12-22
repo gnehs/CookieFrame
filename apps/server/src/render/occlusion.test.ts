@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import sharp from 'sharp'
-import { OCCLUSION } from './constants'
-import { checkOcclusion } from './occlusion'
+import { OCCLUSION } from '@cookieframe/render/constants'
+import { checkOcclusion } from '@cookieframe/render/occlusion'
 import { baseRequest, loadPhoto } from '../../test-fixtures/fixtures'
 import { inspectFrame } from './index'
 

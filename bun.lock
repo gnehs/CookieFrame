@@ -12,7 +12,9 @@
     "apps/admin": {
       "name": "@cookieframe/admin",
       "dependencies": {
+        "@cookieframe/render": "workspace:*",
         "@cookieframe/shared": "workspace:*",
+        "@cookieframe/themes": "workspace:*",
         "@fontsource-variable/figtree": "^5.3.1",
         "@hookform/resolvers": "^5.2.0",
         "@tanstack/react-query": "5.108.9",
@@ -52,6 +54,7 @@
       "name": "@cookieframe/server",
       "dependencies": {
         "@cookieframe/immich": "workspace:*",
+        "@cookieframe/render": "workspace:*",
         "@cookieframe/shared": "workspace:*",
         "@cookieframe/themes": "workspace:*",
         "drizzle-orm": "0.45.4",
@@ -75,6 +78,15 @@
       "dependencies": {
         "@cookieframe/shared": "workspace:*",
         "@immich/sdk": "4.0.0",
+      },
+    },
+    "packages/render": {
+      "name": "@cookieframe/render",
+      "dependencies": {
+        "@cookieframe/shared": "workspace:*",
+        "@cookieframe/themes": "workspace:*",
+        "sharp": "0.35.6",
+        "takumi-js": "2.23.2",
       },
     },
     "packages/shared": {
@@ -101,6 +113,8 @@
     "@cookieframe/frame": ["@cookieframe/frame@workspace:apps/frame"],
 
     "@cookieframe/immich": ["@cookieframe/immich@workspace:packages/immich"],
+
+    "@cookieframe/render": ["@cookieframe/render@workspace:packages/render"],
 
     "@cookieframe/server": ["@cookieframe/server@workspace:apps/server"],
 

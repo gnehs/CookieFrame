@@ -1,4 +1,4 @@
-import sharp from 'sharp'
+import { platform } from '#platform'
 import type {
   ClockAnchor,
   DeviceSettings,
@@ -16,7 +16,7 @@ import { designSize, hasRoomForPair, intersectArea, pairTarget, placementFor, so
 import { buildTube, fitHeight, tubeInk } from './tube'
 import { alphaOf, checkOcclusion } from './occlusion'
 import { themeProps } from './props'
-import { renderRgba, toLayer } from './takumi'
+import { renderRgba, toLayer } from './layer'
 
 export interface LayoutInput {
   size: PixelSize
@@ -34,27 +34,13 @@ const ANCHORS: ClockAnchor[] = ['top-center', 'top-left', 'top-right', 'bottom-l
 const GRID = 4
 const MATTE_PROBE_LONG_SIDE = 512
 
-async function orientedSize(src: Uint8Array): Promise<PixelSize> {
-  const m = await sharp(src).metadata()
-  const swap = (m.orientation ?? 1) >= 5
-  return { width: swap ? m.height! : m.width!, height: swap ? m.width! : m.height! }
-}
-
 interface MatteProbe {
   data: Uint8Array
   width: number
   height: number
 }
 
-async function matteProbe(matte: Uint8Array): Promise<MatteProbe> {
-  const { data, info } = await sharp(matte)
-    .greyscale()
-    .resize(MATTE_PROBE_LONG_SIDE, MATTE_PROBE_LONG_SIDE, { fit: 'inside' })
-    .extractChannel(0)
-    .raw()
-    .toBuffer({ resolveWithObject: true })
-  return { data: new Uint8Array(data), width: info.width, height: info.height }
-}
+const matteProbe = (matte: Uint8Array): Promise<MatteProbe> => platform.matteProbe(matte, MATTE_PROBE_LONG_SIDE)
 
 /** Matte resampled for crop scoring: integral images of subject mass, whole and head band only. */
 interface Subject {
@@ -310,7 +296,7 @@ interface PairedHalf {
 
 /** The second photo cropped into the right half of `rect`; null when it is landscape or cannot fill it. */
 async function pairedHalf(photo: PreparedPhoto, rect: Rect): Promise<PairedHalf | null> {
-  const source = await orientedSize(photo.source)
+  const source = await platform.sizeOf(photo.source)
   const half = pairTarget(rect)
   const crop = source.height > source.width ? await chooseCrop(photo, half) : null
   if (!crop) return null
@@ -335,7 +321,7 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
   const fallback: Layout = { crop: null, pairedAssetId: null, clockAnchor: 'top-center', occlusionAllowed: false }
   if (!rect) return fallback
 
-  const source = await orientedSize(input.photo.source)
+  const source = await platform.sizeOf(input.photo.source)
   const matte = input.photo.matte ? await matteProbe(input.photo.matte) : null
   const focus = focusOf(input.photo.meta, matte && subjectOf(matte))
   let target: Pick<Rect, 'w' | 'h'> = rect
@@ -364,7 +350,7 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
       second
       ? ANCHORS.filter((a) => a !== 'top-center')
       : ANCHORS
-  const timeZone = input.timeZone ?? process.env.TZ ?? 'Asia/Taipei'
+  const timeZone = input.timeZone ?? 'Asia/Taipei'
 
   const propsAt = ([h, m]: [number, number], clockAnchor: ClockAnchor) =>
     themeProps(
@@ -442,7 +428,7 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
 
 /** Best crop by focus alone (no clock), e.g. for the second photo of a pair. Null = show whole. */
 export async function chooseCrop(photo: PreparedPhoto, target: Pick<Rect, 'w' | 'h'>): Promise<NormRect | null> {
-  const source = await orientedSize(photo.source)
+  const source = await platform.sizeOf(photo.source)
   const subject = photo.matte ? subjectOf(await matteProbe(photo.matte)) : null
   let best: { s: number; crop: NormRect | null } = { s: -Infinity, crop: null }
   for (const { crop, focus } of viableCrops(source, target, focusOf(photo.meta, subject))) {

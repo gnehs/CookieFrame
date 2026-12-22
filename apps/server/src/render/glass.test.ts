@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { GlassClock } from '@cookieframe/themes'
-import { renderGlass } from './glass'
-import { buildTube, fitHeight, tubeInk } from './tube'
+import { renderGlass } from '@cookieframe/render/glass'
+import { buildTube, fitHeight, tubeInk } from '@cookieframe/render/tube'
 
 const size = { width: 900, height: 600 }
 const clock: GlassClock = {

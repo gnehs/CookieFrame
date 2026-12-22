@@ -2,15 +2,15 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
 import { ChevronLeftIcon, ShuffleIcon } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { FormProvider, useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 import { useBlobUrl } from '@/components/authed-image'
 import { ApproveButton, DeviceActions } from '@/components/device-actions'
 import { deviceName, useDevices, type DeviceDto } from '@/components/device-select'
 import { ClockTab } from '@/components/device/clock-tab'
-import { Draft, draftSize, previewBody, toDraft, toSettings } from '@/components/device/draft'
-import { usePreview, useThemeThumbnails, type Preview } from '@/components/device/preview'
+import { Draft, draftSize, lookOf, toDraft, toSettings } from '@/components/device/draft'
+import { usePreview, type Preview } from '@/components/device/preview'
 import { ScreenTab } from '@/components/device/screen-tab'
 import { ThemeTab, type Slot } from '@/components/device/theme-tab'
 import { Bezel, framePath, frameTransition, StatusDot, statusText } from '@/components/frame'
@@ -20,8 +20,9 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { useDebounced } from '@/hooks/use-debounced'
 import { client, ok } from '@/lib/api'
+import { useSlotCanvas } from '@/render/engine'
+import { cn } from '@/lib/utils'
 import { Code } from '@/pages/overview'
 
 export function DevicePage() {
@@ -54,19 +55,11 @@ function Editor({ device }: { device: DeviceDto }) {
   const navigate = useNavigate()
   const [tab, setTab] = useState('theme')
   const [slot, setSlot] = useState<Slot>('theme')
-  const [photo, setPhoto] = useState<string | null>(null)
-  const [nonce, setNonce] = useState(0)
+  const [shuffle, setShuffle] = useState(0)
   const form = useForm<Draft>({ resolver: zodResolver(Draft), defaultValues: toDraft(device.settings) })
   const draft = form.watch()
 
-  const body = useDebounced(JSON.stringify(previewBody(draft, device, draft[slot], 1280)), 350)
-  const preview = usePreview(JSON.parse(body) as object | null, photo, nonce)
-  // The first answer picks the photo; later edits keep it, so only the edit changes.
-  const drawn = preview.isPlaceholderData ? null : (preview.data?.assetId ?? null)
-  useEffect(() => {
-    if (drawn && !photo) setPhoto(drawn)
-  }, [drawn, photo])
-  const thumbnails = useThemeThumbnails(device.id, photo)
+  const preview = usePreview(device.id, lookOf(draft, device, draft[slot]), shuffle)
 
   const save = useMutation({
     mutationFn: (d: Draft) => ok(client.api.Admin.Devices[':id'].Settings.$put({ param: { id: device.id }, json: toSettings(d) })),
@@ -127,7 +120,7 @@ function Editor({ device }: { device: DeviceDto }) {
               </div>
             )}
           </header>
-          <Stage device={device} ratio={size.width / size.height} preview={preview.data} busy={preview.isFetching} error={preview.isError ? errText(preview.error) : null} onShuffle={() => (setPhoto(null), setNonce((n) => n + 1))} />
+          <Stage device={device} ratio={size.width / size.height} preview={preview} onShuffle={() => setShuffle((n) => n + 1)} />
         </div>
 
         <form onSubmit={submit} noValidate className="flex flex-col border-l px-4 pt-5 pb-4 sm:px-8 xl:px-6 xl:pt-8">
@@ -138,7 +131,7 @@ function Editor({ device }: { device: DeviceDto }) {
               <TabsTrigger value="screen">螢幕</TabsTrigger>
             </TabsList>
             <TabsContent value="theme">
-              <ThemeTab slot={slot} onSlot={setSlot} ratio={size.width / size.height} thumbnails={thumbnails} />
+              <ThemeTab slot={slot} onSlot={setSlot} ratio={size.width / size.height} preview={preview} />
             </TabsContent>
             <TabsContent value="clock">
               <ClockTab glass={draft.theme === 'lockscreen' || draft.nightTheme === 'lockscreen'} />
@@ -155,17 +148,20 @@ function Editor({ device }: { device: DeviceDto }) {
 }
 
 /** The preview in its frame, as large as the wall allows. */
-function Stage({ device, ratio, preview, busy, error, onShuffle }: { device: DeviceDto; ratio: number; preview: Preview | undefined; busy: boolean; error: string | null; onShuffle: () => void }) {
+function Stage({ device, ratio, preview, onShuffle }: { device: DeviceDto; ratio: number; preview: Preview; onShuffle: () => void }) {
   // Until the first preview arrives, the frame keeps showing what it showed on the page before.
-  const { data: live } = useBlobUrl(framePath(device), device.frameId)
-  const url = preview?.url ?? live
+  const { data: now } = useBlobUrl(framePath(device), device.frameId)
+  const url = preview.url ?? now
+  const screen = useSlotCanvas('stage')
+  const glow = useSlotCanvas('stage')
   return (
     <div className="flex min-h-0 flex-1 flex-col [--stage:30svh] sm:[--stage:40svh] xl:[--stage:calc(100svh-17rem)]">
       <div className="hidden flex-3 xl:block" />
       <div className="pt-4 xl:pt-6">
-        <Bezel ratio={ratio} glow={url} className="z-10 mx-auto" style={{ width: `min(94%, calc(var(--stage) * ${ratio.toFixed(4)}))`, ...frameTransition(device.id) }}>
-          {url ? <img src={url} alt="套用目前設定後的預覽" className="absolute inset-0 size-full object-cover" /> : <Skeleton className="absolute inset-0 rounded-none" />}
-          {busy && (
+        <Bezel ratio={ratio} glow={preview.live ? <canvas ref={glow} /> : url && <img src={url} alt="" />} className="z-10 mx-auto" style={{ width: `min(94%, calc(var(--stage) * ${ratio.toFixed(4)}))`, ...frameTransition(device.id) }}>
+          {url ? <img src={url} alt="" className="absolute inset-0 size-full object-cover" /> : <Skeleton className="absolute inset-0 rounded-none" />}
+          <canvas ref={screen} role="img" aria-label="套用目前設定後的預覽" className={cn('absolute inset-0 size-full object-cover', !preview.live && 'invisible')} />
+          {preview.busy && (
             <span className="absolute top-3 right-3 grid size-8 place-items-center rounded-full bg-popover text-popover-foreground shadow-md">
               <Spinner />
             </span>
@@ -175,9 +171,9 @@ function Stage({ device, ratio, preview, busy, error, onShuffle }: { device: Dev
       </div>
       <div className="relative mx-auto flex w-full max-w-3xl items-center gap-4 pt-3 xl:pt-5">
         <p role="status" className="line-clamp-2 min-w-0 flex-1 text-sm text-muted-foreground">
-          {error ? `無法產生預覽：${error}` : preview && describeClock(preview)}
+          {preview.error ? `無法產生預覽：${errText(preview.error)}` : preview.clock && describeClock(preview.clock)}
         </p>
-        <Button type="button" variant="outline" size="sm" onClick={onShuffle} disabled={busy}>
+        <Button type="button" variant="outline" size="sm" onClick={onShuffle} disabled={preview.busy}>
           <ShuffleIcon data-icon="inline-start" />
           換張照片預覽
         </Button>
@@ -187,7 +183,7 @@ function Stage({ device, ratio, preview, busy, error, onShuffle }: { device: Dev
   )
 }
 
-function describeClock(p: Preview): string {
+function describeClock(p: NonNullable<Preview['clock']>): string {
   if (!p.hasMatte) return '這張照片沒有去背遮罩，時鐘會在最上層。'
   return p.reason ? `時鐘在最上層：${p.reason}` : '人物會遮住部分時鐘。'
 }

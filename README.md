@@ -148,6 +148,7 @@ cd apps/admin && bun dev      # 後台開發伺服器，另開一個終端機
 | `apps/admin` | 後台網頁 |
 | `apps/frame` | 相框網頁 |
 | `packages/themes` | 主題 |
+| `packages/render` | 出圖核心，伺服器與後台預覽共用 |
 | `packages/immich` | Immich API 用戶端 |
 | `packages/shared` | 共用型別與設定格式 |
 | `tools` | 匯出去背模型、打包 CUDA 函式庫 |

@@ -1,0 +1,22 @@
+{
+  "name": "@cookieframe/render",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./browser": "./src/platform/browser.ts",
+    "./*": "./src/*.ts"
+  },
+  "imports": {
+    "#platform": {
+      "browser": "./src/platform/browser.ts",
+      "default": "./src/platform/server.ts"
+    }
+  },
+  "dependencies": {
+    "@cookieframe/shared": "workspace:*",
+    "@cookieframe/themes": "workspace:*",
+    "sharp": "0.35.6",
+    "takumi-js": "2.23.2"
+  }
+}

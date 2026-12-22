@@ -1,18 +1,21 @@
 import { MoonIcon, SunIcon } from 'lucide-react'
+import { useState } from 'react'
 import { useController, useFormContext } from 'react-hook-form'
 import type { ThemeId } from '@cookieframe/shared'
 import type { Draft } from '@/components/device/draft'
+import { thumbnailSlot, type Preview } from '@/components/device/preview'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { THEME_NAMES } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { useSlot, useSlotCanvas } from '@/render/engine'
 
 /** Which of the frame's two themes is being edited and previewed. */
 export type Slot = 'theme' | 'nightTheme'
 
-export function ThemeTab({ slot, onSlot, ratio, thumbnails }: { slot: Slot; onSlot: (s: Slot) => void; ratio: number; thumbnails: Partial<Record<ThemeId, string>> }) {
+export function ThemeTab({ slot, onSlot, ratio, preview }: { slot: Slot; onSlot: (s: Slot) => void; ratio: number; preview: Preview }) {
   const { control, register, watch, formState } = useFormContext<Draft>()
   const { field } = useController({ control, name: slot })
   const [start, end] = watch(['nightStart', 'nightEnd'])
@@ -45,7 +48,7 @@ export function ThemeTab({ slot, onSlot, ratio, thumbnails }: { slot: Slot; onSl
                 )}
                 style={{ aspectRatio: ratio }}
               >
-                {thumbnails[id] ? <img src={thumbnails[id]} alt="" className="size-full bg-black object-cover" /> : <Skeleton className="size-full rounded-none" />}
+                <Thumbnail theme={id} url={preview.thumbnails[id]} />
               </span>
               <span className={cn('text-sm', on ? 'font-semibold' : 'text-muted-foreground')}>{name}</span>
             </label>
@@ -69,6 +72,20 @@ export function ThemeTab({ slot, onSlot, ratio, thumbnails }: { slot: Slot; onSl
         {(formState.errors.nightStart || formState.errors.nightEnd) && <FieldError>請填入開始和結束時間</FieldError>}
       </div>
     </div>
+  )
+}
+
+function Thumbnail({ theme, url }: { theme: ThemeId; url: string | undefined }) {
+  const drawn = useSlot(thumbnailSlot(theme))
+  const canvas = useSlotCanvas(thumbnailSlot(theme))
+  // Keeps the last picture while a new photo is on its way.
+  const [seen, setSeen] = useState(false)
+  if (drawn && !seen) setSeen(true)
+  return (
+    <span className="relative block size-full">
+      <canvas ref={canvas} className="size-full" />
+      {!seen && (url ? <img src={url} alt="" className="absolute inset-0 size-full bg-black object-cover" /> : <Skeleton className="absolute inset-0 rounded-none" />)}
+    </span>
   )
 }
 

@@ -1,6 +1,7 @@
 import { DeviceSettings, PanelCalibration, ThemeId, ThemeOptions, physicalSize, type PixelSize } from '@cookieframe/shared'
 import { z } from 'zod'
 import type { DeviceDto } from '@/components/device-select'
+import type { Look } from '@/render/protocol'
 
 const pixels = z.string().regex(/^([1-9]\d{0,4})?$/, '請輸入整數，或留白')
 
@@ -65,8 +66,8 @@ export function draftSize(d: Pick<Draft, 'overrideWidth' | 'overrideHeight'>, de
   return { width: Number(d.overrideWidth) || reported.width, height: Number(d.overrideHeight) || reported.height }
 }
 
-/** Body of a preview request for the draft, or null while a field holds something that cannot be drawn. */
-export function previewBody(d: Draft, device: DeviceDto, theme: ThemeId, maxEdge: number) {
+/** How the draft looks with `theme`, or null while a size field holds something that cannot be drawn. */
+export function lookOf(d: Draft, device: DeviceDto, theme: ThemeId): Look | null {
   if (!pixels.safeParse(d.overrideWidth).success || !pixels.safeParse(d.overrideHeight).success) return null
-  return { deviceId: device.id, theme, options: d.themeOptions, calibration: calibrationOf(d), rotation: Number(d.rotation), ...draftSize(d, device), maxEdge }
+  return { theme, options: d.themeOptions, calibration: calibrationOf(d), rotation: Number(d.rotation) as Look['rotation'], size: draftSize(d, device) }
 }
