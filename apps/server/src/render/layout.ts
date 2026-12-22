@@ -13,6 +13,7 @@ import type {
 import { themes, zonedParts, type Rect } from '@cookieframe/themes'
 import { LAYOUT_WEIGHTS as LW, MAX_UPSCALE, MIN_CROP_KEEP, PAIR_GAP, SUBJECT } from './constants'
 import { designSize, intersectArea, placementFor, sourceToCanvas, type Placement } from './geometry'
+import { buildTube, fitHeight, tubeInk } from './tube'
 import { alphaOf, checkOcclusion } from './occlusion'
 import { themeProps } from './props'
 import { renderRgba, toLayer } from './takumi'
@@ -235,7 +236,7 @@ function gridMatte(probe: MatteProbe, placement: Placement, rect: Rect, design: 
   return out
 }
 
-function gridInk(alpha: Uint8Array, design: PixelSize) {
+function gridInk(alpha: Uint8Array, design: PixelSize): Grid {
   const gw = Math.ceil(design.width / GRID)
   const gh = Math.ceil(design.height / GRID)
   const out = new Uint8Array(gw * gh)
@@ -286,6 +287,20 @@ const SAMPLE_TIMES: [number, number][] = [
   [16, 37],
 ]
 
+interface Grid {
+  ink: Uint8Array
+  gw: number
+  gh: number
+}
+
+interface ClockInk {
+  grids: Grid[]
+  box: Rect | null
+}
+
+/** Stands for "there is a photo" where themes only ask whether one exists. */
+const NO_PIXELS = { width: 0, height: 0, data: new Uint8Array(0) }
+
 /** §7.2 + §8.3: choose crop, side-by-side pairing and clock anchor for photo × device × theme. */
 export async function computeLayout(input: LayoutInput): Promise<Layout> {
   const theme = themes[input.theme]
@@ -316,17 +331,22 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
   const anchors = theme.usesClockAnchor ? ANCHORS : (['top-center'] as ClockAnchor[])
   const timeZone = input.timeZone ?? process.env.TZ ?? 'Asia/Taipei'
 
-  // Clock ink per anchor and sample time does not depend on the crop: render each once.
-  const inks = new Map<ClockAnchor, { grids: ReturnType<typeof gridInk>[]; box: Rect | null }>()
-  if (theme.usesClockAnchor || probe) {
+  const propsAt = ([h, m]: [number, number], clockAnchor: ClockAnchor) =>
+    themeProps(
+      { now: atLocalTime(timeZone, h, m), timeZone, options: input.options, weather: null, events: [], notification: null },
+      design,
+      { photo: null, photoRect: rect, meta: input.photo.meta, clockAnchor },
+    )
+  const glass = theme.glassClock?.({ ...propsAt(SAMPLE_TIMES[0]!, 'top-center'), photo: NO_PIXELS }) != null
+
+  // Solid clock ink does not depend on the crop: render each anchor and sample time once.
+  const inks = new Map<ClockAnchor, ClockInk>()
+  if (!glass && (theme.usesClockAnchor || probe)) {
     for (const anchor of anchors) {
-      const grids: ReturnType<typeof gridInk>[] = []
+      const grids: Grid[] = []
       let box: Rect | null = null
-      for (const [h, m] of SAMPLE_TIMES) {
-        const req = { now: atLocalTime(timeZone, h, m), timeZone, options: input.options, weather: null, events: [], notification: null }
-        const layer = await toLayer(
-          theme.behind(themeProps(req, design, { photo: null, photoRect: rect, meta: input.photo.meta, clockAnchor: anchor })),
-        )
+      for (const time of SAMPLE_TIMES) {
+        const layer = await toLayer(theme.behind(propsAt(time, anchor)))
         if (!layer) break
         const alpha = alphaOf(await renderRgba(layer, design))
         grids.push(gridInk(alpha, design))
@@ -334,6 +354,19 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
       }
       if (grids.length) inks.set(anchor, { grids, box })
     }
+  }
+  /** Glass digits are as tall as the subject allows, so their ink differs per crop. */
+  const glassInk = (anchor: ClockAnchor, matte: Uint8Array | null): ClockInk => {
+    const [w, h] = [Math.ceil(design.width / GRID), Math.ceil(design.height / GRID)]
+    let box: Rect | null = null
+    const grids = SAMPLE_TIMES.map((time) => {
+      const clock = theme.glassClock!({ ...propsAt(time, anchor), photo: NO_PIXELS })!
+      const tube = buildTube(clock, fitHeight(clock, matte && { data: matte, w, h, scale: 1 / GRID }))
+      box = unionRect(box, tube.box)
+      const g = tubeInk(tube, design, 1 / GRID)
+      return { ink: g.ink, gw: g.w, gh: g.h }
+    })
+    return { grids, box }
   }
 
   let best = { score: -Infinity, layout: fallback }
@@ -344,13 +377,13 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
     const faces = input.photo.meta.faces.map((f) => sourceToCanvas(f.box, placement, rect))
     const matteGrid = probe ? gridMatte(probe, placement, rect, design) : null
     for (const anchor of anchors) {
-      const ink = inks.get(anchor)
-      let score = base
+      const ink = glass ? glassInk(anchor, matteGrid) : inks.get(anchor)
+      let score = base + (glass && anchor === 'top-center' ? LW.glassCentred : 0)
       let passRate = 0
       if (ink && matteGrid) {
         let sweet = 0
         for (const g of ink.grids) {
-          const v = checkOcclusion(g.ink, matteGrid, g.gw, g.gh)
+          const v = checkOcclusion(g.ink, matteGrid, g.gw, g.gh, glass ? 0 : undefined)
           if (!v.ok) continue
           passRate += 1 / ink.grids.length
           sweet += (1 - Math.min(1, Math.abs(v.stats.overall - LW.sweetSpot) / LW.sweetSpot)) / ink.grids.length

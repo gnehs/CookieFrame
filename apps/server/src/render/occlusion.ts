@@ -45,9 +45,10 @@ function segments(ink: Uint8Array, width: number, height: number): Segment[] {
 
 /**
  * §8.2 gate: may the subject cover this text? `ink` is the text layer's alpha rendered alone and
- * `matte` the subject matte placed on the same canvas, both one byte per pixel.
+ * `matte` the subject matte placed on the same canvas, both one byte per pixel. `overallMin` is the
+ * overlap below which covering is not worth it.
  */
-export function checkOcclusion(ink: Uint8Array, matte: Uint8Array, width: number, height: number): OcclusionVerdict {
+export function checkOcclusion(ink: Uint8Array, matte: Uint8Array, width: number, height: number, overallMin: number = OCCLUSION.overallMin): OcclusionVerdict {
   const O = OCCLUSION
   let subjectPx = 0
   for (let i = 0; i < matte.length; i++) if (matte[i]! >= O.subjectAlpha) subjectPx++
@@ -120,7 +121,7 @@ export function checkOcclusion(ink: Uint8Array, matte: Uint8Array, width: number
   if (inkPx === 0) return fail('沒有可遮擋的文字')
   if (stats.subject < O.subjectMin) return fail(`主體占畫面 ${pct(stats.subject)}，低於 ${pct(O.subjectMin)}`)
   if (stats.subject > O.subjectMax) return fail(`主體占畫面 ${pct(stats.subject)}，超過 ${pct(O.subjectMax)}`)
-  if (stats.overall < O.overallMin) return fail(`時鐘被遮 ${pct(stats.overall)}，低於 ${pct(O.overallMin)}`)
+  if (stats.overall < overallMin) return fail(`時鐘被遮 ${pct(stats.overall)}，低於 ${pct(overallMin)}`)
   if (stats.overall > O.overallMax) return fail(`時鐘被遮 ${pct(stats.overall)}，超過 ${pct(O.overallMax)}`)
   if (stats.worstGlyph > O.perGlyphMax) return fail(`單一數字被遮 ${pct(stats.worstGlyph)}，超過 ${pct(O.perGlyphMax)}`)
   if (stats.worstTopHalf > O.glyphTopHalfMax)

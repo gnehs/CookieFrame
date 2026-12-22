@@ -38,7 +38,7 @@ function geometry(p: ThemeProps) {
   return { u, m, dateSize, clockSize, dateTop, clockTop, align }
 }
 
-/** Glass needs a photo to bend; over the plain background it would only be hard to read. */
+/** Clear glass needs a photo behind it to be seen at all. */
 function isGlass(p: ThemeProps): boolean {
   return p.options.clockStyle === 'glass' && p.options.show.clock && p.photo !== null
 }
@@ -51,7 +51,7 @@ function Clock({ p, textShadow }: { p: ThemeProps; textShadow?: string }) {
         style={{
           ...font(p.options),
           fontSize: g.clockSize,
-          fontWeight: isGlass(p) ? 800 : 600,
+          fontWeight: 600,
           lineHeight: 1,
           letterSpacing: -0.02 * g.clockSize,
           color: textColor(p.options),
@@ -90,12 +90,20 @@ export const lockscreen: Theme = {
       </Layer>
     )
   },
-  glass: (p) =>
-    isGlass(p) ? (
-      <Layer size={p.size}>
-        <Clock p={p} />
-      </Layer>
-    ) : null,
+  glassClock: (p) => {
+    if (!isGlass(p)) return null
+    const g = geometry(p)
+    const digitWidth = Math.round(g.clockSize * 0.5)
+    const top = g.dateTop + Math.round(g.dateSize * 1.65)
+    return {
+      text: clockText(p.now, p.timeZone, p.options.hour12).time,
+      rect: { x: g.m, y: top, w: p.size.width - 2 * g.m, h: p.size.height - top },
+      align: p.clockAnchor === 'top-left' ? 'left' : p.clockAnchor === 'top-right' ? 'right' : 'center',
+      digitWidth,
+      height: { min: Math.round(digitWidth * 1.6), max: Math.round(Math.min(digitWidth * 4.6, p.size.height * 0.5)) },
+      color: textColor(p.options),
+    }
+  },
   front: (p) => {
     const g = geometry(p)
     const { period } = clockText(p.now, p.timeZone, p.options.hour12)

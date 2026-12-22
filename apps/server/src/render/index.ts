@@ -10,6 +10,7 @@ import { buildPhotoCanvas, type PhotoCanvas } from './photo'
 import { themeProps } from './props'
 import { renderRgba, toLayer, type Layer } from './takumi'
 import { measureEmphasis } from './tone'
+import { buildTube, fitHeight, tubeInk, type Tube } from './tube'
 
 export { computeLayout, type LayoutInput } from './layout'
 export { designSize } from './geometry'
@@ -112,6 +113,13 @@ function maskedSubject(subject: RgbaImage, box: Rect, ink: Uint8Array, design: P
   return { width: subject.width, height: subject.height, data }
 }
 
+/** One-colour RGBA from an alpha channel, for the contrast probe. */
+function solid(alpha: Uint8Array, rgb: [number, number, number]): Uint8Array {
+  const out = new Uint8Array(alpha.length * 4)
+  for (let i = 0; i < alpha.length; i++) if (alpha[i]) out.set([...rgb, alpha[i]!], i * 4)
+  return out
+}
+
 /** Alpha of a placed image united with `under`, as full-canvas RGBA for `maskedSubject`. */
 function onCanvas(img: RgbaImage, box: Rect, design: PixelSize, under: Uint8Array | null): Uint8Array {
   const out = under ? new Uint8Array(under) : new Uint8Array(design.width * design.height * 4)
@@ -144,13 +152,14 @@ function occlusion(
   canvas: PreparedCanvas | null,
   ink: Uint8Array | null,
   design: PixelSize,
+  tube: Tube | null,
 ): OcclusionOutcome {
   const no = (reason: string): OcclusionOutcome => ({ reason, stats: null })
   if (!ink) return no('此主題沒有可遮擋的文字')
   if (!theme.needsMatte) return no('此主題不使用景深遮擋')
   if (!canvas?.designMatte || !canvas.subject) return no('沒有去背遮罩')
   if (!layout?.occlusionAllowed) return no('此版面的時鐘位置不適合遮擋')
-  const v = checkOcclusion(alphaOf(ink), canvas.designMatte, design.width, design.height)
+  const v = checkOcclusion(alphaOf(ink), canvas.designMatte, design.width, design.height, tube ? 0 : undefined)
   return { reason: v.ok ? null : v.reason, stats: v.stats }
 }
 
@@ -163,6 +172,8 @@ interface FramePlan {
   base: Uint8Array
   /** Final theme props: emphasis measured, text order decided. */
   props: ThemeProps
+  /** The clock as glass, when the theme draws it that way. */
+  glass: { tube: Tube; tint: [number, number, number] } | null
   occlusion: OcclusionOutcome
 }
 
@@ -192,24 +203,30 @@ async function planFrame(req: RenderRequest): Promise<FramePlan> {
     meta: req.photo?.meta ?? null,
     clockAnchor: layout?.clockAnchor ?? 'top-center',
   })
-  const [baseLayer, behindLayer, glassLayer, frontLayer] = await Promise.all([
+  const [baseLayer, behindLayer, frontLayer] = await Promise.all([
     toLayer(theme.background(probe)),
     toLayer(theme.behind(probe)),
-    toLayer(theme.glass?.(probe) ?? null),
     toLayer(theme.front(probe)),
   ])
   const base = baseLayer ? await renderRgba(baseLayer, design) : new Uint8Array(design.width * design.height * 4)
+  const clock = theme.glassClock?.(probe) ?? null
+  let glass: FramePlan['glass'] = null
+  if (clock) {
+    const matte = canvas?.designMatte ? { data: canvas.designMatte, w: design.width, h: design.height, scale: 1 } : null
+    const tint = [1, 3, 5].map((i) => Number.parseInt(clock.color.slice(i, i + 2), 16)) as [number, number, number]
+    glass = { tube: buildTube(clock, fitHeight(clock, matte)), tint }
+  }
   const [behindInk, frontInk] = await Promise.all([
-    (glassLayer ?? behindLayer) ? renderRgba((glassLayer ?? behindLayer)!, design) : null,
+    glass ? solid(tubeInk(glass.tube, design).ink, glass.tint) : behindLayer ? renderRgba(behindLayer, design) : null,
     frontLayer ? renderRgba(frontLayer, design) : null,
   ])
-  const verdict = occlusion(theme, layout, canvas, behindInk, design)
+  const verdict = occlusion(theme, layout, canvas, behindInk, design, glass?.tube ?? null)
   const props: ThemeProps = {
     ...probe,
     textOnTop: verdict.reason !== null,
     emphasis: { behind: measureEmphasis(base, behindInk), front: measureEmphasis(base, frontInk) },
   }
-  return { theme, design, layout, canvas, base, props, occlusion: verdict }
+  return { theme, design, layout, canvas, base, props, glass, occlusion: verdict }
 }
 
 export interface FrameInspection {
@@ -239,11 +256,10 @@ export async function inspectFrame(req: RenderRequest): Promise<FrameInspection>
  * dither, rotation and JPEG. Pure with respect to the request apart from an in-memory photo cache.
  */
 export async function renderFrame(req: RenderRequest): Promise<RenderResult> {
-  const { theme, design, layout, canvas, base, props, occlusion: verdict } = await planFrame(req)
+  const { theme, design, layout, canvas, base, props, glass: clock, occlusion: verdict } = await planFrame(req)
   const occluded = verdict.reason === null
-  const [behind, glyphs, front, info, identify] = await Promise.all([
+  const [behind, front, info, identify] = await Promise.all([
     toLayer(theme.behind(props)),
-    toLayer(theme.glass?.(props) ?? null),
     toLayer(theme.front(props)),
     req.showInfo && req.photo ? toLayer(infoOverlay(design, req.options, req.timeZone, req.photo.meta)) : null,
     req.identify ? toLayer(identifyOverlay(design, req.identify.name)) : null,
@@ -257,22 +273,16 @@ export async function renderFrame(req: RenderRequest): Promise<RenderResult> {
   if (behind) children.push(fill(behind.node, design))
   const ink = behind && occluded ? await renderRgba(behind, design) : null
   let glassInk: Uint8Array | null = null
-  if (glyphs) {
-    const [backdrop, mask] = await Promise.all([
-      behind ? renderRgba(stackOf(design, children, [behind]), design) : base,
-      renderRgba(glyphs, design),
-    ])
+  if (clock) {
     const glass = renderGlass({
-      backdrop,
-      glyphs: mask,
+      ...clock,
+      backdrop: behind ? await renderRgba(stackOf(design, children, [behind]), design) : base,
       size: design,
       inFront: occluded ? canvas!.designMatte : null,
       emphasis: props.emphasis.behind,
     })
-    if (glass) {
-      place(glass.image, glass.box)
-      if (occluded) glassInk = onCanvas(glass.image, glass.box, design, ink)
-    }
+    place(glass.image, glass.box)
+    if (occluded) glassInk = onCanvas(glass.image, glass.box, design, ink)
   }
   const covered = glassInk ?? ink
   if (covered && canvas?.subject) place(maskedSubject(canvas.subject, canvas.box, covered, design), canvas.box)

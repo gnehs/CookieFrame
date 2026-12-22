@@ -50,6 +50,18 @@ export interface ThemeProps {
   notification: ActiveNotification | null
 }
 
+/** A clock the pipeline draws itself, as glass whose height follows the photo. */
+export interface GlassClock {
+  /** Digits and colons only. */
+  text: string
+  /** Room for the clock; `y` is the top of the digits. */
+  rect: Rect
+  align: 'left' | 'center' | 'right'
+  digitWidth: number
+  height: { min: number; max: number }
+  color: string
+}
+
 export type ThemeNode = ReactElement | null
 
 export interface Theme {
@@ -67,10 +79,10 @@ export interface Theme {
   /** Text the subject may cover (clock, masthead). Transparent elsewhere. */
   behind(p: ThemeProps): ThemeNode
   /**
-   * The clock digits alone, solid, for the pipeline to turn into glass between `behind` and the
-   * subject. Null, or absent, when the clock is not glass; `behind` then draws it.
+   * Where the glass clock goes; the pipeline draws it between `behind` and the subject. Null, or
+   * absent, when the clock is not glass; `behind` then draws it.
    */
-  glass?(p: ThemeProps): ThemeNode
+  glassClock?(p: ThemeProps): GlassClock | null
   /** Text always above the subject (date, info, notification). Transparent elsewhere. */
   front(p: ThemeProps): ThemeNode
 }

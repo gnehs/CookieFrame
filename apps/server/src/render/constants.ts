@@ -66,6 +66,8 @@ export const LAYOUT_WEIGHTS = {
   /** Overall occlusion the scorer aims for inside the allowed band. */
   sweetSpot: 0.15,
   kept: 0.6,
+  /** Preference for a centred glass clock, which fits its height to the photo instead of moving aside. */
+  glassCentred: 0.7,
   faceUnderClock: 3,
   /** Share of sample clock faces that must pass §8.2 for the layout to allow occlusion at all. */
   minPassRate: 0.6,
@@ -103,37 +105,45 @@ export const SUBJECT = {
 /** Gap in px between two side-by-side portraits, at 1000 px canvas short side. */
 export const PAIR_GAP = 8
 
-/** Liquid-glass clock. Lengths are fractions of the digit height. */
+/** Shape of the glass clock's digits. Fractions of the digit width unless noted. */
+export const TUBE = {
+  stroke: 0.12,
+  gap: 0.27,
+  /** Colon dot diameter, in strokes, and where the dots sit, in digit heights. */
+  dot: 1.6,
+  dots: [0.305, 0.76],
+  /** Height of the round top and bottom. */
+  bend: 0.6,
+  /** Superellipse exponent of the curves; 2 is an ellipse. */
+  squareness: 2.25,
+  /** How much of one digit's box, and of all, the subject may hide when choosing the height. */
+  coveredDigit: 0.36,
+  coveredAll: 0.17,
+  /** Height between the smallest and largest when there is no matte to fit to. */
+  withoutMatte: 0.35,
+} as const
+
+/** Glass material. Lengths are fractions of the tube's thickness, with px floors for thin tubes. */
 export const GLASS = {
-  /** Room around the digits for the shadow and for what the edges refract. */
-  pad: 0.3,
-  /** Width of the rounded edge; about half a stroke, so strokes read as rounded rods. */
-  bevel: 0.1,
-  /** Flat slab under the rounded edge, in bevels; thicker bends the photo further. */
-  thickness: 3.2,
-  smooth: 0.012,
-  /** Blur of the photo in the glass: clear over a calm photo, frosted where detail would break up the digits. */
-  frost: { min: 0.003, max: 0.024, busyStd: 45 },
-  /** Refractive index per channel; the spread is the colour fringe. */
-  index: [1.47, 1.52, 1.575],
-  saturation: 1.25,
-  /**
-   * The face is brightened until it reaches `contrast` against the photo: first by `gain`, which
-   * keeps the photo's own contrast and colour, then by mixing in the text colour.
-   */
-  gain: { min: 1.12, max: 2.6 },
-  tint: { min: 0.06, max: 0.6 },
-  contrast: 2.4,
-  shadow: { none: 0.35, soft: 0.45, strong: 0.55 },
-  shadowBlur: 0.04,
-  shadowDrop: 0.02,
-  rim: 0.006,
-  rimBase: 0.4,
-  rimLit: 0.9,
-  rimBack: 0.75,
-  /** Broad soft light and shade across the rounded edge. */
-  sheen: 0.08,
-  innerShade: 0.12,
-  /** Unit vector pointing away from the light, on screen. */
-  light: [0.6, 0.8],
+  /** Outside the tube that gets the dark outline and shadow. */
+  reach: 1.1,
+  /** White over the photo in the middle of the tube, and at its edge. */
+  milk: 0.22,
+  milkEdge: 0.3,
+  /** On bright photos the milk grows, up to `milkMax`, until the face reaches `contrast`. */
+  milkMax: 0.5,
+  contrast: 1.6,
+  /** Zone along the edge that bends the photo, and how far inwards it looks. */
+  bendZone: 0.42,
+  bendReach: 5,
+  /** Extra reach per colour channel: a faint fringe. */
+  dispersion: [0.94, 1, 1.07],
+  rim: 0.075,
+  rimMinPx: 0.9,
+  /** Rim brightness on edges facing sideways, and on those facing up or down. */
+  rimSide: 0.95,
+  rimFlat: 0.2,
+  /** Dark line hugging the outside, and the soft shadow past it, by how hard the photo fights the text. */
+  outline: { none: 0.3, soft: 0.36, strong: 0.42 },
+  shadow: { none: 0.04, soft: 0.1, strong: 0.16 },
 } as const

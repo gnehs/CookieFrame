@@ -2,6 +2,7 @@ import type { PixelSize } from '@cookieframe/shared'
 import type { Emphasis, Rect, RgbaImage } from '@cookieframe/themes'
 import { GLASS } from './constants'
 import { luminanceOf } from './tone'
+import { tubeField, type Tube } from './tube'
 
 /** Three box passes over one float plane; close enough to a Gaussian and independent of radius. */
 function blur(src: Float32Array, w: number, h: number, sigma: number): Float32Array {
@@ -27,43 +28,6 @@ function blur(src: Float32Array, w: number, h: number, sigma: number): Float32Ar
     a = out
   }
   return a
-}
-
-/** Distance in px from each inside pixel to the nearest outside one (Felzenszwalb & Huttenlocher). */
-function distanceInside(alpha: Float32Array, w: number, h: number): Float32Array {
-  const INF = 1e12
-  const n = Math.max(w, h)
-  const d = new Float64Array(w * h)
-  for (let i = 0; i < d.length; i++) d[i] = alpha[i]! >= 0.5 ? INF : 0
-  const f = new Float64Array(n)
-  const v = new Int32Array(n)
-  const z = new Float64Array(n + 1)
-  const line = (o: number, step: number, len: number) => {
-    for (let i = 0; i < len; i++) f[i] = d[o + i * step]!
-    let k = 0
-    v[0] = 0
-    z[0] = -Infinity
-    z[1] = Infinity
-    for (let q = 1; q < len; q++) {
-      let s: number
-      do {
-        const p = v[k]!
-        s = (f[q]! + q * q - f[p]! - p * p) / (2 * (q - p))
-      } while (s <= z[k]! && k-- > 0)
-      v[++k] = q
-      z[k] = s
-      z[k + 1] = Infinity
-    }
-    k = 0
-    for (let q = 0; q < len; q++) {
-      while (z[k + 1]! < q) k++
-      const p = v[k]!
-      d[o + q * step] = (q - p) * (q - p) + f[p]!
-    }
-  }
-  for (let x = 0; x < w; x++) line(x, w, h)
-  for (let y = 0; y < h; y++) line(y * w, 1, w)
-  return Float32Array.from(d, Math.sqrt)
 }
 
 /**
@@ -117,57 +81,31 @@ function bilinear(p: Float32Array, w: number, h: number, x: number, y: number): 
   )
 }
 
-/** Standard deviation of one channel under the digits. */
-function spread(plane: Float32Array, alpha: Float32Array): number {
-  let n = 0
-  let sum = 0
-  let sq = 0
-  for (let i = 0; i < alpha.length; i += 7) {
-    if (alpha[i]! < 0.5) continue
-    n++
-    sum += plane[i]!
-    sq += plane[i]! ** 2
-  }
-  return n ? Math.sqrt(Math.max(0, sq / n - (sum / n) ** 2)) : 0
-}
-
-interface Face {
-  gain: number
-  tint: number
-}
-
-/** The least brightening that makes the glass face stand out from the photo around it. */
-function faceFor(planes: Float32Array[], alpha: Float32Array, tint: [number, number, number]): Face {
+/** White needed over the photo for the tube to stand out, whatever the photo's brightness. */
+function milkFor(planes: Float32Array[], depth: Float32Array, tint: number[]): number {
   const mean = [0, 0, 0]
   let n = 0
-  for (let i = 0; i < alpha.length; i += 7) {
-    if (alpha[i]! < 0.5) continue
+  for (let i = 0; i < depth.length; i++) {
+    if (depth[i]! <= 0) continue
     n++
     for (let c = 0; c < 3; c++) mean[c]! += planes[c]![i]!
   }
   for (let c = 0; c < 3; c++) mean[c]! /= Math.max(1, n)
   const under = luminanceOf(mean)
-  const face: Face = { gain: GLASS.gain.min, tint: GLASS.tint.min }
-  const enough = () => {
-    const l = luminanceOf(mean.map((v, c) => faceColour(v, tint[c]!, face)))
-    return (Math.max(l, under) + 0.05) / (Math.min(l, under) + 0.05) >= GLASS.contrast
+  let milk: number = GLASS.milk
+  for (; milk < GLASS.milkMax; milk += 0.02) {
+    const face = luminanceOf(mean.map((v, c) => v + (tint[c]! - v) * milk))
+    if ((Math.max(face, under) + 0.05) / (Math.min(face, under) + 0.05) >= GLASS.contrast) break
   }
-  while (!enough() && face.gain < GLASS.gain.max) face.gain += 0.04
-  while (!enough() && face.tint < GLASS.tint.max) face.tint += 0.02
-  return face
-}
-
-function faceColour(v: number, tint: number, face: Face): number {
-  // Highlights roll off instead of clipping, so clouds and snow keep their shape.
-  const lit = 255 * (1 - (1 - v / 255) ** face.gain)
-  return lit + (tint - lit) * face.tint
+  return milk
 }
 
 export interface GlassInput {
   /** Opaque RGBA of everything behind the glass, full canvas. */
   backdrop: Uint8Array
-  /** RGBA of the solid glyphs, full canvas; its alpha is the glass shape and its colour the tint. */
-  glyphs: Uint8Array
+  tube: Tube
+  /** Text colour, 0–255. */
+  tint: [number, number, number]
   size: PixelSize
   /** Matte of a subject standing in front of the glass, full canvas; null when nothing does. */
   inFront: Uint8Array | null
@@ -175,113 +113,69 @@ export interface GlassInput {
 }
 
 /**
- * Turns solid glyphs into liquid glass: a slab with rounded edges that bends the photo behind it
- * (Snell, one index per colour channel), slightly frosted, with a lit rim and a soft shadow.
- * Returns only the glass and its shadow, to be drawn over the backdrop at `box`.
+ * Draws the tube as clear glass: the photo shows through almost unchanged, only a narrow zone along
+ * the edge bends it, and a hairline of light runs down the sides. Returns the glass with its
+ * outline and shadow, to be drawn over the backdrop at `box`.
  */
-export function renderGlass(input: GlassInput): { image: RgbaImage; box: Rect } | null {
-  const { backdrop, glyphs, size } = input
-  let x0 = size.width
-  let y0 = size.height
-  let x1 = -1
-  let y1 = -1
-  for (let y = 0; y < size.height; y++)
-    for (let x = 0; x < size.width; x++) {
-      if (glyphs[(y * size.width + x) * 4 + 3]! < 8) continue
-      if (x < x0) x0 = x
-      if (x > x1) x1 = x
-      if (y < y0) y0 = y
-      y1 = y
-    }
-  if (x1 < 0) return null
+export function renderGlass(input: GlassInput): { image: RgbaImage; box: Rect } {
+  const { backdrop, tube, tint, size } = input
+  const thick = tube.half * 2
+  const reach = Math.max(4, thick * GLASS.reach)
+  const { box, depth, nx, ny } = tubeField(tube, size, reach)
+  const { w, h } = box
 
-  // Every length scales with the glyph height, so the look is the same on any panel.
-  const em = y1 - y0 + 1
-  const pad = Math.ceil(em * GLASS.pad)
-  x0 = Math.max(0, x0 - pad)
-  y0 = Math.max(0, y0 - pad)
-  const w = Math.min(size.width, x1 + pad + 1) - x0
-  const h = Math.min(size.height, y1 + pad + 1) - y0
-
-  const alpha = new Float32Array(w * h)
   let planes = [new Float32Array(w * h), new Float32Array(w * h), new Float32Array(w * h)]
   const covered = input.inFront ? new Float32Array(w * h) : null
-  let tint: [number, number, number] = [255, 255, 255]
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
-      const s = (y + y0) * size.width + x + x0
+      const s = (y + box.y) * size.width + x + box.x
       const i = y * w + x
-      alpha[i] = glyphs[s * 4 + 3]! / 255
-      if (alpha[i] === 1) tint = [glyphs[s * 4]!, glyphs[s * 4 + 1]!, glyphs[s * 4 + 2]!]
       for (let c = 0; c < 3; c++) planes[c]![i] = backdrop[s * 4 + c]!
       if (covered) covered[i] = input.inFront![s]! / 255
     }
   if (covered) {
     // Grown a little, so the matte's soft edge does not leave a fringe of the subject behind.
-    const grown = blur(covered, w, h, em * 0.012).map((v) => Math.min(1, v * 4))
+    const grown = blur(covered, w, h, Math.max(1.5, thick * 0.15)).map((v) => Math.min(1, v * 4))
     planes = inpaint(planes, grown, w, h) as typeof planes
   }
-  const { min, max, busyStd } = GLASS.frost
-  const frost = min + (max - min) * Math.min(1, spread(planes[1]!, alpha) / busyStd)
-  planes = planes.map((p) => blur(p, w, h, Math.max(0.6, em * frost))) as typeof planes
 
-  const bevel = em * GLASS.bevel
-  const dist = distanceInside(alpha, w, h)
-  const profile = dist.map((d) => {
-    const t = Math.min(1, d / bevel)
-    return bevel * Math.sqrt(1 - (1 - t) ** 2)
-  })
-  // Rounds the crease where two bevels meet in the middle of a stroke.
-  const height = blur(profile, w, h, em * GLASS.smooth)
-  const shadow = blur(alpha, w, h, em * GLASS.shadowBlur)
-  const drop = Math.round(em * GLASS.shadowDrop)
-
-  const face = faceFor(planes, alpha, tint)
-  const dark = GLASS.shadow[input.emphasis]
-  const rim = Math.max(1.2, em * GLASS.rim)
+  const milk = milkFor(planes, depth, tint)
+  const milkEdge = milk + GLASS.milkEdge - GLASS.milk
+  const rim = Math.max(GLASS.rimMinPx, thick * GLASS.rim)
+  const zone = thick * GLASS.bendZone
+  const outline = GLASS.outline[input.emphasis]
+  const shadow = GLASS.shadow[input.emphasis]
   const data = new Uint8Array(w * h * 4)
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const i = y * w + x
+      const d = depth[i]!
+      if (d < -reach) continue
       const o = i * 4
-      const a = alpha[i]!
-      const sh = dark * (y >= drop ? shadow[i - drop * w]! : 0)
+      const a = Math.max(0, Math.min(1, d + 0.5))
+      const away = Math.max(0, -d)
+      const fade = Math.max(0, 1 - away / reach)
+      const dark = Math.min(1, outline * Math.exp(-away / (rim * 1.3)) + shadow * fade * fade)
       if (a === 0) {
-        data[o + 3] = Math.round(sh * 255)
+        data[o + 3] = Math.round(dark * 255)
         continue
       }
-      const gx = (height[i + (x < w - 1 ? 1 : 0)]! - height[i - (x > 0 ? 1 : 0)]!) / 2
-      const gy = (height[i + (y < h - 1 ? w : 0)]! - height[i - (y > 0 ? w : 0)]!) / 2
-      const slope = Math.hypot(gx, gy)
-      const nx = slope > 1e-4 ? gx / slope : 0
-      const ny = slope > 1e-4 ? gy / slope : 0
-      const incidence = Math.atan(slope)
-      const depth = height[i]! + bevel * GLASS.thickness
-
-      // Lit from the upper left, with the weaker glow glass shows on the opposite edge.
-      const facing = nx * GLASS.light[0] + ny * GLASS.light[1]
-      const edge = Math.exp(-dist[i]! / rim)
-      const spec = edge * (GLASS.rimBase + GLASS.rimLit * Math.max(0, facing) ** 2 + GLASS.rimBack * Math.max(0, -facing) ** 3)
-      const lean = Math.min(1, slope)
-      const shade = 1 - GLASS.innerShade * Math.max(0, -facing) * lean
-      const sheen = GLASS.sheen * Math.max(0, facing) * lean
-
-      const rgb = [0, 0, 0]
-      let grey = 0
+      const inside = Math.max(0, d)
+      const edge = Math.max(0, 1 - inside / zone)
+      const bend = thick * GLASS.bendReach * edge ** 3
+      const side = Math.abs(nx[i]!)
+      const line = Math.exp(-(((inside - rim * 0.6) / rim) ** 2))
+      const lit = line * (GLASS.rimFlat + (GLASS.rimSide - GLASS.rimFlat) * side ** 1.5)
+      const veil = milk + (milkEdge - milk) * edge
+      const out = a + dark * (1 - a)
       for (let c = 0; c < 3; c++) {
-        const bend = depth * Math.tan(incidence - Math.asin(Math.sin(incidence) / GLASS.index[c]!))
-        rgb[c] = bilinear(planes[c]!, w, h, x + nx * bend, y + ny * bend)
-        grey += rgb[c]! / 3
-      }
-      // Glyph edges are anti-aliased over the shadow, so both share one straight-alpha pixel.
-      const out = a + sh * (1 - a)
-      for (let c = 0; c < 3; c++) {
-        const colour = Math.max(0, Math.min(255, grey + (rgb[c]! - grey) * GLASS.saturation))
-        let v = faceColour(colour, tint[c]!, face) * shade
-        v += (255 - v) * Math.min(1, spec + sheen)
+        const far = bend * GLASS.dispersion[c]!
+        let v = bilinear(planes[c]!, w, h, x + nx[i]! * far, y + ny[i]! * far)
+        v += (tint[c]! - v) * veil
+        v += (255 - v) * lit
         data[o + c] = Math.max(0, Math.min(255, Math.round((v * a) / out)))
       }
       data[o + 3] = Math.round(out * 255)
     }
-  return { image: { width: w, height: h, data }, box: { x: x0, y: y0, w, h } }
+  return { image: { width: w, height: h, data }, box }
 }
