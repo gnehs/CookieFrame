@@ -61,6 +61,27 @@
               }
             }
           }
+        },
+        {
+          "glass": false,
+          "image-name": "glare.svg",
+          "name": "glare",
+          "fill": {
+            "linear-gradient": [
+              "srgb:1,1,1,0.36",
+              "srgb:1,1,1,0.08"
+            ],
+            "orientation": {
+              "start": {
+                "x": 0.5,
+                "y": 0.2
+              },
+              "stop": {
+                "x": 0.5,
+                "y": 0.8
+              }
+            }
+          }
         }
       ],
       "lighting": "individual",
