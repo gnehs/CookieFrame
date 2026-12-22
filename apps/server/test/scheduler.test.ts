@@ -15,7 +15,7 @@ const ID = toDeviceId('frame')
 // 2026-12-21 21:59:30 in Asia/Taipei (13:59:30Z).
 const START = Date.UTC(2026, 11, 21, 13, 59, 30)
 
-function setup(settings: Partial<DeviceSettings> = {}, interval = 45, matte: Uint8Array | null = null) {
+function setup(settings: Partial<DeviceSettings> = {}, interval = 45, matte: Uint8Array | null = null, loaded: (assetId: string) => Promise<void> = async () => {}) {
   const clock = new FakeClock(START)
   const renders: { at: number; req: RenderRequest }[] = []
   const device: Device = {
@@ -33,11 +33,14 @@ function setup(settings: Partial<DeviceSettings> = {}, interval = 45, matte: Uin
     pickNext: async () => ({ asset: { id: `asset-${++n}` }, account: {} }) as unknown as Candidate,
   } as unknown as Selector
   const pipeline = {
-    prepare: async (c: Candidate): Promise<PreparedPhoto> => ({
-      meta: { assetId: c.asset.id, width: 4, height: 3, takenAt: null, city: '', country: '', description: '', faces: [] },
-      source: new Uint8Array(),
-      matte,
-    }),
+    prepare: async (c: Candidate): Promise<PreparedPhoto> => {
+      await loaded(c.asset.id)
+      return {
+        meta: { assetId: c.asset.id, width: 4, height: 3, takenAt: null, city: '', country: '', description: '', faces: [] },
+        source: new Uint8Array(),
+        matte,
+      }
+    },
   } as unknown as PhotoPipeline
   let scheduler!: FrameScheduler
   const notifications = new NotificationCenter((ids) => scheduler.invalidate(ids), () => clock.now())
@@ -121,6 +124,58 @@ describe('scheduler (§7.1)', () => {
     await clock.advance(90_000)
     expect(new Set(renders.map((r) => r.req.photo?.meta.assetId))).toEqual(new Set(['asset-1']))
     expect(renders.filter((r) => r.req.now.getUTCSeconds() === 0).length).toBeGreaterThanOrEqual(1)
+  })
+
+  describe('while the next photo is still loading', () => {
+    const slow = () => {
+      const gate = Promise.withResolvers<void>()
+      const s = setup({}, 20, null, (id) => (id === 'asset-2' ? gate.promise : Promise.resolve()))
+      const photo = () => s.renders.at(-1)!.req.photo!.meta.assetId
+      return { ...s, photo, finish: gate.resolve }
+    }
+
+    test('the current photo stays up and the clock keeps updating', async () => {
+      const { clock, scheduler, photo, finish } = slow()
+      scheduler.touch(ID)
+      await clock.advance(30_000)
+      for (const minute of [0, 1]) {
+        expect(scheduler.currentFrame(ID)!.shows).toBe(Date.UTC(2026, 11, 21, 14, minute, 0))
+        expect(photo()).toBe('asset-1')
+        scheduler.touch(ID)
+        await clock.advance(60_000)
+      }
+      finish()
+      await clock.advance(0)
+      expect(photo()).toBe('asset-2')
+      expect(scheduler.currentFrame(ID)!.shows).toBe(clock.now())
+      await clock.advance(20_000)
+      expect(photo()).toBe('asset-3')
+    })
+
+    test('inputs keep their order', async () => {
+      const { clock, scheduler, photo, finish } = slow()
+      scheduler.touch(ID)
+      await clock.advance(0)
+      for (const kind of ['next', 'next', 'previous'] as const) scheduler.input(ID, kind)
+      await clock.advance(0)
+      expect(photo()).toBe('asset-1')
+      finish()
+      await clock.advance(0)
+      expect(photo()).toBe('asset-2')
+    })
+
+    test('pausing holds the current photo, and next then shows the loaded one', async () => {
+      const { clock, scheduler, photo, finish } = slow()
+      scheduler.touch(ID)
+      await clock.advance(25_000)
+      scheduler.input(ID, 'pause')
+      finish()
+      await clock.advance(60_000)
+      expect(photo()).toBe('asset-1')
+      scheduler.input(ID, 'next')
+      await clock.advance(0)
+      expect(photo()).toBe('asset-2')
+    })
   })
 
   test('info input shows the card, auto-hides after 15 s with a re-render, and a new photo hides it', async () => {

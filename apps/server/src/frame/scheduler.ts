@@ -51,7 +51,10 @@ interface Runtime {
   minuteTimer: TimerHandle | null
   publishTimer: TimerHandle | null
   photoTimer: TimerHandle | null
+  /** Renders and state changes, one at a time. Never wait for a photo here: the clock would stop. */
   chain: Promise<unknown>
+  /** Photo changes in the order they were asked for; each loads its photo before it joins `chain`. */
+  photoChain: Promise<unknown>
   /** Admin "identify": the test pattern shows until this clock time. */
   identifyUntil: number
 }
@@ -118,6 +121,7 @@ export class FrameScheduler {
         publishTimer: null,
         photoTimer: null,
         chain: Promise.resolve(),
+        photoChain: Promise.resolve(),
         identifyUntil: 0,
       }
       this.runtimes.set(id, rt)
@@ -148,11 +152,18 @@ export class FrameScheduler {
     // A frame from before the device went offline shows a stale time; wait for a fresh one.
     rt.frame = null
     this.scheduleMinute(rt)
-    void this.serial(rt, async () => {
-      if (!rt.current) await this.advance(rt)
-      else this.schedulePhoto(rt)
-      await this.renderAndPublish(rt)
-    })
+    if (rt.current) {
+      this.schedulePhoto(rt)
+      void this.serial(rt, () => this.renderAndPublish(rt))
+      return
+    }
+    // With no photo to keep showing, the first frame waits for one.
+    void this.changePhoto(rt, () =>
+      this.serial(rt, async () => {
+        if (!rt.current) this.show(rt, await this.loadNext(rt))
+        await this.renderAndPublish(rt)
+      }),
+    )
   }
 
   private stop(rt: Runtime): void {
@@ -171,13 +182,16 @@ export class FrameScheduler {
     }
   }
 
-  private serial<T>(rt: Runtime, fn: () => Promise<T>): Promise<T | undefined> {
-    const p = rt.chain.then(fn).catch((e) => {
-      this.log(`device ${rt.id}: ${(e as Error).stack ?? e}`)
-      return undefined
-    })
-    rt.chain = p
-    return p
+  private serial(rt: Runtime, fn: () => Promise<unknown>): Promise<unknown> {
+    return (rt.chain = this.after(rt, rt.chain, fn))
+  }
+
+  private changePhoto(rt: Runtime, fn: () => Promise<unknown>): Promise<unknown> {
+    return (rt.photoChain = this.after(rt, rt.photoChain, fn))
+  }
+
+  private after(rt: Runtime, previous: Promise<unknown>, fn: () => Promise<unknown>): Promise<unknown> {
+    return previous.then(fn).catch((e) => this.log(`device ${rt.id}: ${(e as Error).stack ?? e}`))
   }
 
   private online(rt: Runtime): boolean {
@@ -226,11 +240,7 @@ export class FrameScheduler {
     if (rt.paused || !rt.running) return
     rt.photoTimer = this.d.clock.setTimeout(() => {
       rt.photoTimer = null
-      if (!rt.running) return
-      void this.serial(rt, async () => {
-        await this.advance(rt)
-        await this.renderAndPublish(rt)
-      })
+      if (rt.running) void this.advance(rt, true)
     }, Math.max(1, this.d.interval()) * 1000)
   }
 
@@ -249,9 +259,24 @@ export class FrameScheduler {
     return { candidate, prepared, paired, layouts: new Map() }
   }
 
-  /** Moves to the prefetched photo (or prepares one now) and starts prefetching the one after (§2.1). */
-  private async advance(rt: Runtime): Promise<void> {
-    this.setInfo(rt, false)
+  /** Moves to the next photo once it has loaded; until then the current one stays up and keeps time. */
+  private advance(rt: Runtime, automatic = false): Promise<unknown> {
+    return this.changePhoto(rt, async () => {
+      const slot = await this.loadNext(rt)
+      await this.serial(rt, async () => {
+        if (automatic && rt.paused) {
+          // Paused while it loaded: keep it for when the viewer moves on.
+          rt.next = Promise.resolve(slot)
+          return
+        }
+        this.show(rt, slot)
+        await this.renderAndPublish(rt)
+      })
+    })
+  }
+
+  /** The prefetched photo, or one prepared now. Null when there is none. */
+  private async loadNext(rt: Runtime): Promise<PhotoSlot | null> {
     const pending = rt.next
     rt.next = null
     let slot = pending ? await pending.catch(() => null) : null
@@ -259,6 +284,12 @@ export class FrameScheduler {
       this.log(`device ${rt.id}: no photo (${(e as Error).message})`)
       return null
     })
+    return slot
+  }
+
+  /** Puts a loaded photo up and starts prefetching the one after (§2.1). Null keeps the current photo. */
+  private show(rt: Runtime, slot: PhotoSlot | null): void {
+    this.setInfo(rt, false)
     if (slot) {
       if (rt.current) rt.back = [...rt.back, rt.current].slice(-BACK_STACK)
       rt.current = slot
@@ -278,7 +309,7 @@ export class FrameScheduler {
     if (slot.paired && device) this.d.onPhotoShown?.(device, slot.paired.candidate.asset)
   }
 
-  private async previous(rt: Runtime): Promise<void> {
+  private previous(rt: Runtime): void {
     this.setInfo(rt, false)
     const prev = rt.back.pop()
     if (!prev) return
@@ -385,14 +416,17 @@ export class FrameScheduler {
   /** Accounts changed: drop every photo of the old library and show one of the new library now. */
   resetPhotos(): void {
     for (const rt of this.runtimes.values()) {
-      void this.serial(rt, async () => {
+      void this.changePhoto(rt, async () => {
         rt.next = null
-        rt.back = []
-        rt.current = null
-        if (!rt.running) return
-        rt.version++
-        await this.advance(rt)
-        await this.renderAndPublish(rt)
+        const slot = rt.running ? await this.loadNext(rt) : null
+        await this.serial(rt, async () => {
+          rt.back = []
+          rt.current = null
+          if (!rt.running) return
+          rt.version++
+          this.show(rt, slot)
+          await this.renderAndPublish(rt)
+        })
       })
     }
   }
@@ -416,11 +450,18 @@ export class FrameScheduler {
     const rt = this.rt(id)
     rt.lastSeen = this.d.clock.now()
     if (!rt.running) return this.start(rt)
+    if (kind === 'next') return void this.advance(rt)
+    if (kind === 'previous') {
+      return void this.changePhoto(rt, () =>
+        this.serial(rt, async () => {
+          this.previous(rt)
+          await this.renderAndPublish(rt)
+        }),
+      )
+    }
     rt.version++
     void this.serial(rt, async () => {
-      if (kind === 'next') await this.advance(rt)
-      else if (kind === 'previous') await this.previous(rt)
-      else if (kind === 'info') this.setInfo(rt, !rt.showInfo)
+      if (kind === 'info') this.setInfo(rt, !rt.showInfo)
       else if (kind === 'pause') {
         rt.paused = !rt.paused
         this.schedulePhoto(rt)
