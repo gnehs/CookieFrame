@@ -42,7 +42,7 @@ function geometry(p: ThemeProps) {
 export const cover: Theme = {
   id: 'cover',
   needsMatte: true,
-  usesClockAnchor: false,
+  clockAnchors: [],
   pairsPortraits: false,
   photoFit: 'cover',
   photoRect: (size) => fullRect(size),

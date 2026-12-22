@@ -2,16 +2,18 @@ import { platform } from '#platform'
 import { container, image } from 'takumi-js/helpers'
 import type { Layout, NormRect, PixelSize, RenderRequest } from '@cookieframe/shared'
 import { approvalScreen, identifyOverlay, infoOverlay, themes, type Rect, type RgbaImage, type Theme, type ThemeProps } from '@cookieframe/themes'
+import { bubbleInk, buildBubble, renderBubble } from './bubble'
 import { calibrate } from './calibrate'
 import { designSize, growUp, pairTarget, roomAbove } from './geometry'
 import { renderGlass } from './glass'
 import { chooseCrop, computeLayout } from './layout'
-import { alphaOf, checkOcclusion, type OcclusionStats } from './occlusion'
+import { alphaOf, checkOcclusion, type OcclusionStats, type Segment } from './occlusion'
 import { buildPhotoCanvas, type PhotoCanvas } from './photo'
 import { themeProps } from './props'
 import { renderRgba, toLayer, type Layer } from './layer'
+import { tonesFor } from './palette'
 import { measureEmphasis } from './tone'
-import { buildTube, fitHeight, tubeInk, type Tube } from './tube'
+import { buildTube, fitHeight, tubeInk } from './tube'
 
 export { computeLayout, type LayoutInput } from './layout'
 export { designSize } from './geometry'
@@ -184,15 +186,42 @@ function occlusion(
   canvas: PreparedCanvas | null,
   ink: Uint8Array | null,
   design: PixelSize,
-  tube: Tube | null,
+  clock: DrawnClock | null,
 ): OcclusionOutcome {
   const no = (reason: string): OcclusionOutcome => ({ reason, stats: null })
   if (!ink) return no('此主題沒有可遮擋的文字')
   if (!theme.needsMatte) return no('此主題不使用景深遮擋')
   if (!canvas?.designMatte || !canvas.subject) return no('沒有去背遮罩')
   if (!layout?.occlusionAllowed) return no('此版面的時鐘位置不適合遮擋')
-  const v = checkOcclusion(alphaOf(ink), canvas.designMatte, design.width, design.height, tube ? 0 : undefined)
+  const v = checkOcclusion(alphaOf(ink), canvas.designMatte, design.width, design.height, clock?.overallMin, clock?.glyphs)
+  if (v.stats.overall === 0 && v.ok) return { reason: '人物沒有碰到時鐘', stats: v.stats }
   return { reason: v.ok ? null : v.reason, stats: v.stats }
+}
+
+/** A clock the pipeline draws itself, between the text behind the subject and the subject. */
+interface DrawnClock {
+  /** Its shape in its own colour, full canvas. */
+  ink: Uint8Array
+  overallMin?: number
+  glyphs?: Segment[]
+  draw(o: { backdrop: Uint8Array; inFront: Uint8Array | null; emphasis: ThemeProps['emphasis']['behind'] }): { image: RgbaImage; box: Rect }
+}
+
+function drawnClock(theme: Theme, props: ThemeProps, base: Uint8Array, matte: Uint8Array | null): DrawnClock | null {
+  const size = props.size
+  const glass = theme.glassClock?.(props)
+  if (glass) {
+    const tint = [1, 3, 5].map((i) => Number.parseInt(glass.color.slice(i, i + 2), 16)) as [number, number, number]
+    const tube = buildTube(glass, fitHeight(glass, matte && { data: matte, w: size.width, h: size.height, scale: 1 }))
+    return { ink: solid(tubeInk(tube, size).ink, tint), overallMin: 0, draw: (o) => renderGlass({ ...o, tube, tint, size }) }
+  }
+  const spec = theme.bubbleClock?.(props)
+  if (!spec) return null
+  const bubble = buildBubble(spec)
+  // Colours come from where the widest time would stand, so they hold from minute to minute.
+  const tones = tonesFor(base, size, buildBubble({ ...spec, text: '00:00' }).box, spec.color)
+  const { ink, glyphs } = bubbleInk(bubble, size)
+  return { ink: solid(ink, tones.first), overallMin: 0, glyphs, draw: ({ backdrop, emphasis }) => renderBubble({ backdrop, emphasis, bubble, tones, size }) }
 }
 
 interface FramePlan {
@@ -204,8 +233,7 @@ interface FramePlan {
   base: Uint8Array
   /** Final theme props: emphasis measured, text order decided. */
   props: ThemeProps
-  /** The clock as glass, when the theme draws it that way. */
-  glass: { tube: Tube; tint: [number, number, number] } | null
+  clock: DrawnClock | null
   occlusion: OcclusionOutcome
 }
 
@@ -243,24 +271,18 @@ async function planFrame(req: RenderRequest): Promise<FramePlan> {
     toLayer(theme.front(probe)),
   ])
   const base = baseLayer ? await renderRgba(baseLayer, design) : new Uint8Array(design.width * design.height * 4)
-  const clock = theme.glassClock?.(probe) ?? null
-  let glass: FramePlan['glass'] = null
-  if (clock) {
-    const matte = canvas?.designMatte ? { data: canvas.designMatte, w: design.width, h: design.height, scale: 1 } : null
-    const tint = [1, 3, 5].map((i) => Number.parseInt(clock.color.slice(i, i + 2), 16)) as [number, number, number]
-    glass = { tube: buildTube(clock, fitHeight(clock, matte)), tint }
-  }
+  const clock = drawnClock(theme, probe, base, canvas?.designMatte ?? null)
   const [behindInk, frontInk] = await Promise.all([
-    glass ? solid(tubeInk(glass.tube, design).ink, glass.tint) : behindLayer ? renderRgba(behindLayer, design) : null,
+    clock ? clock.ink : behindLayer ? renderRgba(behindLayer, design) : null,
     frontLayer ? renderRgba(frontLayer, design) : null,
   ])
-  const verdict = occlusion(theme, layout, canvas, behindInk, design, glass?.tube ?? null)
+  const verdict = occlusion(theme, layout, canvas, behindInk, design, clock)
   const props: ThemeProps = {
     ...probe,
     textOnTop: verdict.reason !== null,
     emphasis: { behind: measureEmphasis(base, behindInk), front: measureEmphasis(base, frontInk) },
   }
-  return { theme, design, layout, canvas, base, props, glass, occlusion: verdict }
+  return { theme, design, layout, canvas, base, props, clock, occlusion: verdict }
 }
 
 export interface FrameInspection {
@@ -302,7 +324,7 @@ export async function composeFrame(req: RenderRequest): Promise<ComposedFrame> {
     const screen = await toLayer(approvalScreen(design, req.awaitingApproval))
     return { image: finish(req, design, await renderRgba(screen!, design)), layout: null, occlusionRejectReason: null }
   }
-  const { theme, design, layout, canvas, base, props, glass: clock, occlusion: verdict } = await planFrame(req)
+  const { theme, design, layout, canvas, base, props, clock, occlusion: verdict } = await planFrame(req)
   const occluded = verdict.reason === null
   const [behind, front, info, identify] = await Promise.all([
     toLayer(theme.behind(props)),
@@ -318,19 +340,17 @@ export async function composeFrame(req: RenderRequest): Promise<ComposedFrame> {
     )
   if (behind) children.push(fill(behind.node, design))
   const ink = behind && occluded ? await renderRgba(behind, design) : null
-  let glassInk: Uint8Array | null = null
+  let clockInk: Uint8Array | null = null
   if (clock) {
-    const glass = renderGlass({
-      ...clock,
+    const drawn = clock.draw({
       backdrop: behind ? await renderRgba(stackOf(design, children, [behind]), design) : base,
-      size: design,
       inFront: occluded ? canvas!.designMatte : null,
       emphasis: props.emphasis.behind,
     })
-    place(glass.image, glass.box)
-    if (occluded) glassInk = onCanvas(glass.image, glass.box, design, ink)
+    place(drawn.image, drawn.box)
+    if (occluded) clockInk = onCanvas(drawn.image, drawn.box, design, ink)
   }
-  const covered = glassInk ?? ink
+  const covered = clockInk ?? ink
   if (covered && canvas?.subject) place(maskedSubject(canvas.subject, canvas.box, covered, design), canvas.box)
   if (front) children.push(fill(front.node, design))
   if (info) children.push(fill(info.node, design))

@@ -4,7 +4,7 @@ import pixelmatch from 'pixelmatch'
 import sharp from 'sharp'
 import type { RenderRequest, ThemeId } from '@cookieframe/shared'
 import { baseRequest, loadPhoto } from '../../test-fixtures/fixtures'
-import { renderFrame } from './index'
+import { inspectFrame, renderFrame } from './index'
 
 const BASELINES = join(import.meta.dir, '..', '..', 'test-fixtures', 'baselines')
 const UPDATE = process.env.UPDATE_SNAPSHOTS === '1'
@@ -28,7 +28,7 @@ async function expectMatchesBaseline(name: string, jpeg: Uint8Array) {
   expect(diff / (a.width * a.height)).toBeLessThanOrEqual(MAX_DIFF_RATIO)
 }
 
-const THEMES: ThemeId[] = ['classic', 'lockscreen', 'cover', 'gallery', 'agenda', 'cinema', 'night']
+const THEMES: ThemeId[] = ['classic', 'lockscreen', 'cover', 'gallery', 'agenda', 'cinema', 'bubble', 'night']
 const SIZES = [
   { width: 960, height: 540 },
   { width: 540, height: 960 },
@@ -85,6 +85,43 @@ describe('cinema pop-out', () => {
       expect(on.layout?.popOut).toBeUndefined()
       expect(Buffer.from(on.jpeg).equals(Buffer.from(off.jpeg))).toBe(true)
     }
+  })
+})
+
+describe('bubble clock', () => {
+  const frame = async (photo: Parameters<typeof loadPhoto>[0]) => {
+    const req = baseRequest('bubble', { width: 960, height: 540 })
+    req.photo = await loadPhoto(photo)
+    return req
+  }
+
+  test('stands in a corner, clear of the person', async () => {
+    for (const photo of ['person-landscape', 'bright-landscape'] as const) {
+      const res = await inspectFrame(await frame(photo))
+      expect(res.layout!.clockAnchor).toMatch(/^(top|bottom)-(left|right)$/)
+      expect(res.occlusionStats!.overall).toBeLessThan(0.05)
+    }
+  })
+
+  test('takes its colour from the photo and keeps it as time passes', async () => {
+    const req = await frame('person-landscape')
+    // Inside the first digit's stroke at 11:11 and at 17:17, over a blue sky.
+    const colourAt = async (time: string) => {
+      const { data, width } = await decode((await renderFrame({ ...req, now: new Date(`2026-12-22T${time}:00+08:00`), timeZone: 'Asia/Taipei' })).jpeg)
+      const seen = new Map<string, number>()
+      for (let y = 40; y < 170; y++)
+        for (let x = 30; x < 110; x++) {
+          const i = (y * width + x) * 4
+          if (data[i]! > data[i + 2]! + 80) {
+            const key = [0, 1, 2].map((c) => data[i + c]! >> 4).join()
+            seen.set(key, (seen.get(key) ?? 0) + 1)
+          }
+        }
+      return [...seen].sort((a, b) => b[1] - a[1])[0]?.[0]
+    }
+    const early = await colourAt('11:11')
+    expect(early).toBeDefined()
+    expect(await colourAt('17:17')).toBe(early)
   })
 })
 

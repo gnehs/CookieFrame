@@ -14,7 +14,8 @@ import { themes, zonedParts, type Rect } from '@cookieframe/themes'
 import { CROP_ZOOMS, LAYOUT_WEIGHTS as LW, MAX_UPSCALE, MIN_CROP_KEEP, POP_OUT_MAX_WIDTH, SUBJECT } from './constants'
 import { designSize, growUp, hasRoomForPair, intersectArea, pairTarget, placementFor, roomAbove, sourceToCanvas, type Placement } from './geometry'
 import { buildTube, fitHeight, tubeInk } from './tube'
-import { alphaOf, checkOcclusion } from './occlusion'
+import { bubbleInk, buildBubble } from './bubble'
+import { alphaOf, checkOcclusion, type Segment } from './occlusion'
 import { themeProps } from './props'
 import { renderRgba, toLayer } from './layer'
 
@@ -29,7 +30,6 @@ export interface LayoutInput {
   timeZone?: string
 }
 
-const ANCHORS: ClockAnchor[] = ['top-center', 'top-left', 'top-right', 'bottom-left', 'bottom-right']
 /** Scoring grid: canvas px per cell. */
 const GRID = 4
 const MATTE_PROBE_LONG_SIDE = 512
@@ -301,6 +301,7 @@ interface Grid {
   ink: Uint8Array
   gw: number
   gh: number
+  glyphs?: Segment[]
 }
 
 interface ClockInk {
@@ -372,12 +373,12 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
   const secondFaces = second?.faces.map((f) => sourceToCanvas(f, second.placement, rect)) ?? []
   const secondGrid = second && secondProbe ? gridMatte(secondProbe, second.placement, rect, design) : null
 
-  const anchors: ClockAnchor[] = !theme.usesClockAnchor
+  const anchors: readonly ClockAnchor[] = !theme.clockAnchors.length
     ? ['top-center']
     : // The middle of a pair is the seam between the photos.
       second
-      ? ANCHORS.filter((a) => a !== 'top-center')
-      : ANCHORS
+      ? theme.clockAnchors.filter((a) => a !== 'top-center')
+      : theme.clockAnchors
   const timeZone = input.timeZone ?? 'Asia/Taipei'
 
   const propsAt = ([h, m]: [number, number], clockAnchor: ClockAnchor) =>
@@ -388,13 +389,23 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
     )
   const glass = theme.glassClock?.({ ...propsAt(SAMPLE_TIMES[0]!, 'top-center'), photo: NO_PIXELS }) != null
 
+  const bubble = theme.bubbleClock != null
+
   // Solid clock ink does not depend on the crop: render each anchor and sample time once.
   const inks = new Map<ClockAnchor, ClockInk>()
-  if (!glass && (theme.usesClockAnchor || probe || secondProbe)) {
+  if (!glass && (theme.clockAnchors.length || probe || secondProbe)) {
     for (const anchor of anchors) {
       const grids: Grid[] = []
       let box: Rect | null = null
       for (const time of SAMPLE_TIMES) {
+        const spec = theme.bubbleClock?.(propsAt(time, anchor))
+        if (spec) {
+          const b = buildBubble(spec)
+          const g = bubbleInk(b, design, 1 / GRID)
+          grids.push({ ink: g.ink, gw: g.w, gh: g.h, glyphs: g.glyphs })
+          box = unionRect(box, b.box)
+          continue
+        }
         const layer = await toLayer(theme.behind(propsAt(time, anchor)))
         if (!layer) break
         const alpha = alphaOf(await renderRgba(layer, design))
@@ -433,13 +444,13 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
       if (ink && matteGrid) {
         let sweet = 0
         for (const g of ink.grids) {
-          const v = checkOcclusion(g.ink, matteGrid, g.gw, g.gh, glass ? 0 : undefined)
+          const v = checkOcclusion(g.ink, matteGrid, g.gw, g.gh, glass || bubble ? 0 : undefined, g.glyphs)
           subjectCovered += v.stats.overall / ink.grids.length
           if (!v.ok) continue
           passRate += 1 / ink.grids.length
           sweet += (1 - Math.min(1, Math.abs(v.stats.overall - LW.sweetSpot) / LW.sweetSpot)) / ink.grids.length
         }
-        score += LW.occlusionPass * passRate + LW.occlusionSweetSpot * sweet
+        score += bubble ? -LW.subjectUnderBubble * subjectCovered : LW.occlusionPass * passRate + LW.occlusionSweetSpot * sweet
       }
       // Minutes that fail put the clock on top, so faces and subject under it cost in proportion.
       if (ink?.box && passRate < 1) {

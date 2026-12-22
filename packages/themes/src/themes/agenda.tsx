@@ -51,7 +51,7 @@ function Events(props: { p: ThemeProps; u: number }) {
 export const agenda: Theme = {
   id: 'agenda',
   needsMatte: false,
-  usesClockAnchor: false,
+  clockAnchors: [],
   pairsPortraits: true,
   photoFit: 'cover',
   photoRect: (size) => split(size).photo,

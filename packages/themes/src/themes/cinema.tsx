@@ -19,7 +19,7 @@ const POP_OUT = { min: 0.2, max: 0.52 }
 export const cinema: Theme = {
   id: 'cinema',
   needsMatte: false,
-  usesClockAnchor: false,
+  clockAnchors: [],
   pairsPortraits: false,
   photoFit: 'cover',
   photoRect: band,

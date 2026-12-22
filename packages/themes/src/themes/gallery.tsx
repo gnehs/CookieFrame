@@ -18,7 +18,7 @@ function frameRect(size: PixelSize, options: ThemeOptions): Rect {
 export const gallery: Theme = {
   id: 'gallery',
   needsMatte: false,
-  usesClockAnchor: false,
+  clockAnchors: [],
   pairsPortraits: false,
   photoFit: 'contain',
   photoRect: frameRect,

@@ -19,7 +19,7 @@ import type { Theme } from '../types'
 export const classic: Theme = {
   id: 'classic',
   needsMatte: false,
-  usesClockAnchor: false,
+  clockAnchors: [],
   pairsPortraits: true,
   photoFit: 'cover',
   photoRect: (size) => fullRect(size),

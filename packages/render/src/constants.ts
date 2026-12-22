@@ -73,6 +73,8 @@ export const LAYOUT_WEIGHTS = {
   faceUnderClock: 3,
   /** Per share of the clock lying on the subject. */
   subjectUnderClock: 1,
+  /** The same for the bubble clock, whose place is beside the subject rather than behind. */
+  subjectUnderBubble: 6,
   /** Share of sample clock faces that must pass §8.2 for the layout to allow occlusion at all. */
   minPassRate: 0.6,
   /** Penalty per unit of horizontal face offset from the crop centre (0 … 0.5). */
@@ -153,4 +155,48 @@ export const GLASS = {
   /** Dark line hugging the outside, and the soft shadow past it, by how hard the photo fights the text. */
   outline: { none: 0.3, soft: 0.36, strong: 0.42 },
   shadow: { none: 0.04, soft: 0.1, strong: 0.16 },
+} as const
+
+/** Shape and material of the bubble clock. Lengths are shares of its height. */
+export const BUBBLE = {
+  pen: 0.215,
+  /** Superellipse exponent of the bowls; 2 is an ellipse. */
+  squareness: 2.15,
+  /** Degrees each digit leans, by its place in HH:mm. */
+  lean: [3.5, -3, 3, -2.5],
+  /** How deep neighbours reach into each other; the pair around the colon hardly touches. */
+  overlap: 0.115,
+  colonOverlap: -0.015,
+  dot: 0.122,
+  dots: [
+    { x: 0.006, y: 0.275 },
+    { x: -0.006, y: 0.725 },
+  ],
+  /** Blur of what is behind the dots, and white over it. */
+  frost: 0.045,
+  milk: 0.72,
+  shadowBlur: 0.035,
+  shadow: { none: 0.16, soft: 0.26, strong: 0.38 },
+} as const
+
+/** Colours of the bubble clock, in OKLCH. */
+export const BUBBLE_COLOUR = {
+  /** Chroma below which a pixel has no colour to speak of. */
+  dull: 0.025,
+  /** A hue needs this share of the photo's colourfulness to be chosen. */
+  minShare: 0.06,
+  /** Weight of standing out from the hue behind the clock, against being common in the photo. */
+  contrast: 0.9,
+  vivid: 1.5,
+  minChroma: 0.055,
+  maxChroma: 0.17,
+  greyHue: 4.4,
+  greyChroma: 0.025,
+  /** Lightness behind the clock above which the digits go dark. */
+  brightBehind: 0.66,
+  onBright: 0.45,
+  onDark: 0.58,
+  onDarkMax: 0.69,
+  lift: 0.17,
+  step: 0.13,
 } as const

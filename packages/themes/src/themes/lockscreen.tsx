@@ -70,7 +70,7 @@ function Clock({ p, textShadow }: { p: ThemeProps; textShadow?: string }) {
 export const lockscreen: Theme = {
   id: 'lockscreen',
   needsMatte: true,
-  usesClockAnchor: true,
+  clockAnchors: ['top-center', 'top-left', 'top-right', 'bottom-left', 'bottom-right'],
   pairsPortraits: true,
   photoFit: 'cover',
   photoRect: (size) => fullRect(size),

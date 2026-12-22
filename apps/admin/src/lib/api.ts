@@ -114,6 +114,7 @@ export const THEME_NAMES = {
   gallery: '藝廊',
   agenda: '日程',
   cinema: '電影',
+  bubble: '泡泡',
   night: '夜間',
 } as const
 

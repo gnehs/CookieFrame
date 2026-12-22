@@ -10,7 +10,7 @@ const DIM = '#5e4a37'
 export const night: Theme = {
   id: 'night',
   needsMatte: false,
-  usesClockAnchor: false,
+  clockAnchors: [],
   pairsPortraits: false,
   photoFit: 'cover',
   photoRect: (size) => fullRect(size),

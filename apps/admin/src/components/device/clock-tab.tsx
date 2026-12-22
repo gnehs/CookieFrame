@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useController, useFormContext } from 'react-hook-form'
 import { formatDate } from '../../../../../packages/themes/src/format'
+import type { ThemeId } from '@cookieframe/shared'
 import type { Draft } from '@/components/device/draft'
 import { SliderField, SwitchField } from '@/components/device/fields'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
@@ -12,14 +13,14 @@ import { cn } from '@/lib/utils'
 const SHOW = { clock: '時鐘', date: '日期', weather: '天氣', calendar: '行程', location: '拍攝地點' } as const
 
 /** Options shared by the day and night themes. */
-export function ClockTab({ glass }: { glass: boolean }) {
+export function ClockTab({ themes }: { themes: ThemeId[] }) {
   return (
     <div className="flex flex-col gap-6">
       <p className="text-sm text-muted-foreground">白天和夜間主題共用這些設定。</p>
-      {glass && <ClockStyle />}
+      {themes.includes('lockscreen') && <ClockStyle />}
       <SliderField name="themeOptions.fontScale" label="文字大小" min={0.5} max={2} step={0.05} format={(v) => `${Math.round(v * 100)}%`} />
       <SliderField name="themeOptions.margin" label="與畫面邊緣的距離" min={0} max={0.2} step={0.005} format={(v) => `${+(v * 100).toFixed(1)}%`} />
-      <ClockColor />
+      <ClockColor themes={themes} />
       <DateFormat />
       <div className="border-t pt-4">
         <h3 className="mb-1 text-sm font-semibold">顯示在畫面上</h3>
@@ -61,7 +62,7 @@ const COLORS = [
   ['#1b1b1b', '黑'],
 ] as const
 
-function ClockColor() {
+function ClockColor({ themes }: { themes: ThemeId[] }) {
   const { control } = useFormContext<Draft>()
   const { field } = useController({ control, name: 'themeOptions.color' })
   const auto = field.value === 'auto'
@@ -89,7 +90,7 @@ function ClockColor() {
           <input type="color" value={auto ? '#ffffff' : field.value} onChange={(e) => field.onChange(e.target.value)} className="absolute inset-0 size-full cursor-pointer opacity-0" />
         </label>
       </div>
-      {auto && <p className="text-sm text-muted-foreground">依照片的明暗選擇深色或淺色。</p>}
+      {auto && <p className="text-sm text-muted-foreground">{themes.includes('bubble') ? '泡泡主題會從照片取色。' : '依照片的明暗選擇深色或淺色。'}</p>}
     </div>
   )
 }

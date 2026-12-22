@@ -135,7 +135,7 @@ function Editor({ device }: { device: DeviceDto }) {
               <ThemeTab slot={slot} onSlot={setSlot} ratio={size.width / size.height} preview={preview} />
             </TabsContent>
             <TabsContent value="clock">
-              <ClockTab glass={draft.theme === 'lockscreen' || draft.nightTheme === 'lockscreen'} />
+              <ClockTab themes={[draft.theme, draft.nightTheme]} />
             </TabsContent>
             <TabsContent value="screen">
               <ScreenTab device={device} onRemove={() => remove.mutate()} />

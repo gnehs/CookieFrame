@@ -67,14 +67,27 @@ export interface GlassClock {
   color: string
 }
 
+/** A clock the pipeline draws itself, as fat overlapping digits in the photo's colours. */
+export interface BubbleClock {
+  /** Digits and one colon. */
+  text: string
+  /** The clock stands in the corner of this given by `edge` and `align`. */
+  rect: Rect
+  align: 'left' | 'right'
+  edge: 'top' | 'bottom'
+  height: number
+  /** A colour to build the digits' tones from; `auto` takes one from the photo. */
+  color: string
+}
+
 export type ThemeNode = ReactElement | null
 
 export interface Theme {
   id: ThemeId
   /** Whether the theme puts text behind the subject; without a matte that text goes on top. */
   needsMatte: boolean
-  /** Whether the theme honours `Layout.clockAnchor`; others place the clock themselves. */
-  usesClockAnchor: boolean
+  /** Where the clock may go, for the layout to choose from; empty when the theme places it itself. */
+  clockAnchors: readonly ClockAnchor[]
   /** Whether two portrait photos may stand side by side when the photo rect is landscape. */
   pairsPortraits: boolean
   /** cover: crop to fill photoRect; contain: show the whole photo inside it. */
@@ -95,6 +108,8 @@ export interface Theme {
    * absent, when the clock is not glass; `behind` then draws it.
    */
   glassClock?(p: ThemeProps): GlassClock | null
+  /** Where the bubble clock goes, for the theme that has one; drawn at the same depth as the glass clock. */
+  bubbleClock?(p: ThemeProps): BubbleClock | null
   /** Text always above the subject (date, info, notification). Transparent elsewhere. */
   front(p: ThemeProps): ThemeNode
 }

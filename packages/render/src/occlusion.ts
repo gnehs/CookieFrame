@@ -18,7 +18,8 @@ export type OcclusionVerdict = { ok: true; stats: OcclusionStats } | { ok: false
 
 const pct = (v: number) => `${Math.round(v * 100)}%`
 
-interface Segment {
+/** Columns one digit takes. */
+export interface Segment {
   x0: number
   x1: number
 }
@@ -46,9 +47,9 @@ function segments(ink: Uint8Array, width: number, height: number): Segment[] {
 /**
  * §8.2 gate: may the subject cover this text? `ink` is the text layer's alpha rendered alone and
  * `matte` the subject matte placed on the same canvas, both one byte per pixel. `overallMin` is the
- * overlap below which covering is not worth it.
+ * overlap below which covering is not worth it. `glyphs` says where each digit is when they touch.
  */
-export function checkOcclusion(ink: Uint8Array, matte: Uint8Array, width: number, height: number, overallMin: number = OCCLUSION.overallMin): OcclusionVerdict {
+export function checkOcclusion(ink: Uint8Array, matte: Uint8Array, width: number, height: number, overallMin: number = OCCLUSION.overallMin, glyphs?: Segment[]): OcclusionVerdict {
   const O = OCCLUSION
   let subjectPx = 0
   for (let i = 0; i < matte.length; i++) if (matte[i]! >= O.subjectAlpha) subjectPx++
@@ -65,7 +66,7 @@ export function checkOcclusion(ink: Uint8Array, matte: Uint8Array, width: number
   let covered = 0
   let overlap = 0
   let semi = 0
-  const segs = segments(ink, width, height)
+  const segs = glyphs ?? segments(ink, width, height)
   const segInk = segs.map(() => 0)
   const segCovered = segs.map(() => 0)
   const segTop = segs.map(() => 0)
