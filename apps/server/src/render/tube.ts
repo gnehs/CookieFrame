@@ -11,7 +11,7 @@ type Point = [number, number]
 interface Segment {
   a: Point
   b: Point
-  /** Ends cut square rather than round. */
+  /** Free ends are cut square; bends stay round. */
   cutA: boolean
   cutB: boolean
 }
@@ -41,8 +41,22 @@ function quarter(from: Point, to: Point, vertical: boolean): Point[] {
   return out
 }
 
-/** Centre lines of one digit in a `w` × `h` box; a path whose ends meet is closed. */
-function strokes(digit: string, w: number, h: number, s: number): Point[][] {
+function cubic(p0: Point, p1: Point, p2: Point, p3: Point): Point[] {
+  const out: Point[] = []
+  for (let i = 0; i <= ARC_STEPS * 2; i++) {
+    const t = i / (ARC_STEPS * 2)
+    const u = 1 - t
+    const at = (k: 0 | 1) => u ** 3 * p0[k] + 3 * u * u * t * p1[k] + 3 * u * t * t * p2[k] + t ** 3 * p3[k]
+    out.push([at(0), at(1)])
+  }
+  return out
+}
+
+/**
+ * Centre lines of one digit in a `w` × `h` box; a path whose ends meet is closed. Strokes that meet at
+ * a corner are one path, so the tube bends there instead of showing where two pieces overlap.
+ */
+function strokes(digit: string, w: number, h: number): Point[][] {
   const c = w / 2
   const r = Math.min(w * TUBE.bend, h * 0.2)
   const up = (x: number, y: number, to: Point) => quarter([x, y], to, true)
@@ -64,16 +78,9 @@ function strokes(digit: string, w: number, h: number, s: number): Point[][] {
     case '0':
       return [loop(0, h)]
     case '1':
-      return [[[w, 0], [w, h]], [[w - s * 0.35, 0], [0, h * 0.13]]]
+      return [[[0, h * 0.13], [w, 0], [w, h]]]
     case '2': {
-      const [p0, p1, p2, p3]: Point[] = [[w, h * 0.3], [w, h * 0.55], [w * 0.3, h * 0.72], [0, h]]
-      const curve: Point[] = []
-      for (let i = 0; i <= ARC_STEPS * 2; i++) {
-        const t = i / (ARC_STEPS * 2)
-        const u = 1 - t
-        const at = (k: 0 | 1) => u ** 3 * p0![k] + 3 * u * u * t * p1![k] + 3 * u * t * t * p2![k] + t ** 3 * p3![k]
-        curve.push([at(0), at(1)])
-      }
+      const curve = cubic([w, h * 0.3], [w, h * 0.55], [w * 0.3, h * 0.72], [0, h])
       return [[...hook, ...curve, [w, h]]]
     }
     case '3': {
@@ -84,17 +91,12 @@ function strokes(digit: string, w: number, h: number, s: number): Point[][] {
       ]
     }
     case '4':
-      return [
-        [[w * 0.75, 0], [w * 0.75, h]],
-        [[w * 0.75 - s * 0.35, 0], [0, h * 0.8], [w, h * 0.8]],
-      ]
+      return [[[w * 0.75, h], [w * 0.75, 0], [0, h * 0.8], [w, h * 0.8]]]
     case '5': {
       const m = h * 0.37
-      const bowl = up(0, m + r, [c, m]).slice(ARC_STEPS / 3)
-      return [
-        [[w * 0.94, 0], [0, 0], [0, bowl[0]![1]]],
-        [...bowl, ...quarter([c, m], [w, m + r], false), ...tail],
-      ]
+      const foot = m + r * 0.46
+      const bowl = cubic([0, foot], [c * 0.2, m + r * 0.16], [c * 0.5, m], [c, m])
+      return [[[w * 0.94, 0], [0, 0], ...bowl, ...quarter([c, m], [w, m + r], false), ...tail]]
     }
     case '6':
       return nine.map((s) => s.map(([x, y]): Point => [w - x, h - y]))
@@ -128,24 +130,15 @@ export function buildTube(clock: GlassClock, height: number): Tube {
     } else {
       tube.cells.push({ x, y: top, w, h: height })
       const at = ([px, py]: Point): Point => [x + s / 2 + px, top + s / 2 + py]
-      for (const [n, line] of strokes(ch, w - s, height - s, s).entries()) {
+      for (const [n, line] of strokes(ch, w - s, height - s).entries()) {
         const pts = line.filter((p, i) => i === 0 || Math.hypot(p[0] - line[i - 1]![0], p[1] - line[i - 1]![1]) > 0.01)
         const first = pts[0]!
         const last = pts[pts.length - 1]!
         const closed = Math.hypot(first[0] - last[0], first[1] - last[1]) < 0.5
-        // At a corner the upright or level stroke ends square and the slanted one hides its round end inside.
-        const cut = (i: number, end: 0 | 1) => {
-          const [p, q] = [pts[i - 1]!, pts[i]!]
-          const next = end ? pts[i + 1] : pts[i - 2]
-          if (!next) return !closed
-          const [from, at] = end ? [p, q] : [q, p]
-          const turn = Math.atan2(next[1] - at[1], next[0] - at[0]) - Math.atan2(at[1] - from[1], at[0] - from[0])
-          return (p[0] === q[0] || p[1] === q[1]) && Math.cos(turn) < 0.75
-        }
-        // These strokes start inside another one, where a square end would poke out.
-        const joins = n > 0 && '14569'.includes(ch)
+        // The tail of 6 and 9 starts inside the loop, where a square end would poke out.
+        const joins = n > 0 && '69'.includes(ch)
         for (let i = 1; i < pts.length; i++) {
-          tube.segments.push({ a: at(pts[i - 1]!), b: at(pts[i]!), cutA: cut(i, 0) && !(joins && i === 1), cutB: cut(i, 1) })
+          tube.segments.push({ a: at(pts[i - 1]!), b: at(pts[i]!), cutA: i === 1 && !closed && !joins, cutB: i === pts.length - 1 && !closed })
         }
       }
     }
