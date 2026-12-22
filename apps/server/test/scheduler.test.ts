@@ -15,7 +15,7 @@ const ID = toDeviceId('frame')
 // 2026-12-21 21:59:30 in Asia/Taipei (13:59:30Z).
 const START = Date.UTC(2026, 11, 21, 13, 59, 30)
 
-function setup(settings: Partial<DeviceSettings> = {}, interval = 45, matte: Uint8Array | null = null, loaded: (assetId: string) => Promise<void> = async () => {}) {
+function setup(settings: Partial<DeviceSettings> = {}, seconds: number | (() => number) = 45, matte: Uint8Array | null = null, loaded: (assetId: string) => Promise<void> = async () => {}) {
   const clock = new FakeClock(START)
   const renders: { at: number; req: RenderRequest }[] = []
   const device: Device = {
@@ -60,7 +60,7 @@ function setup(settings: Partial<DeviceSettings> = {}, interval = 45, matte: Uin
       const layout: Layout | null = req.photo ? (req.layout ?? { crop: null, pairedAssetId: null, clockAnchor: 'top-left', occlusionAllowed: true }) : null
       return { jpeg: new Uint8Array([renders.length]), layout, occlusionRejectReason: null }
     },
-    interval: () => interval,
+    interval: () => (typeof seconds === 'number' ? seconds : seconds()),
     log: () => {},
   })
   return { clock, renders, scheduler, notifications, stored }
@@ -114,6 +114,19 @@ describe('scheduler (§7.1)', () => {
     expect(photo()).toBe('asset-2')
     await clock.advance(20_000)
     expect(photo()).toBe('asset-3')
+  })
+
+  test('a new Interval applies to the photo already on screen', async () => {
+    let interval = 3600
+    const { clock, renders, scheduler } = setup({}, () => interval)
+    scheduler.touch(ID)
+    await clock.advance(10_000)
+    interval = 15
+    scheduler.restartInterval()
+    await clock.advance(14_000)
+    expect(renders.at(-1)!.req.photo!.meta.assetId).toBe('asset-1')
+    await clock.advance(1_000)
+    expect(renders.at(-1)!.req.photo!.meta.assetId).toBe('asset-2')
   })
 
   test('pause stops photo changes but the clock keeps updating', async () => {

@@ -417,6 +417,11 @@ export class FrameScheduler {
     }
   }
 
+  /** The interval changed: the photo on screen gets the new one, counted from now. */
+  restartInterval(): void {
+    for (const rt of this.runtimes.values()) if (rt.photoTimer) this.schedulePhoto(rt)
+  }
+
   /** Accounts changed: drop every photo of the old library and show one of the new library now. */
   resetPhotos(): void {
     for (const rt of this.runtimes.values()) {

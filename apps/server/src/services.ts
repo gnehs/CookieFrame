@@ -129,12 +129,13 @@ export async function createServices(config: ServerConfig, o: ServiceOverrides =
   const checkHealth = async () => {
     await accounts.checkHealth(log)
   }
-  settings.onChange(({ accountsChanged }) => {
+  settings.onChange(({ accountsChanged, intervalChanged }) => {
     if (accountsChanged) {
       accounts.rebuild(settings.current.Accounts)
       selector.reset()
       scheduler.resetPhotos()
     }
+    if (intervalChanged) scheduler.restartInterval()
     if (!settings.cookieFrame.Matting.Enabled) matting.unload()
     void checkHealth()
     scheduler.invalidate(null)

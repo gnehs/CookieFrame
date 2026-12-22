@@ -48,6 +48,7 @@ export interface Snapshot {
 export interface SettingsChange {
   snapshot: Snapshot
   accountsChanged: boolean
+  intervalChanged: boolean
 }
 
 export type SetupResult = 'claimed' | 'alreadyClaimed'
@@ -194,9 +195,10 @@ export class SettingsService {
     const accountsChanged =
       JSON.stringify(this.snap.raw.Accounts) !== JSON.stringify(raw.Accounts) ||
       this.snap.raw.General.RefreshAlbumPeopleInterval !== raw.General.RefreshAlbumPeopleInterval
+    const intervalChanged = this.snap.raw.General.Interval !== raw.General.Interval
     this.snap = { raw, current, cookieFrame }
     this.unconfigured = false
-    for (const l of this.listeners) l({ snapshot: this.snap, accountsChanged })
+    for (const l of this.listeners) l({ snapshot: this.snap, accountsChanged, intervalChanged })
     return this.snap
   }
 

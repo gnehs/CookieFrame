@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { AuthedImage } from '@/components/authed-image'
 import { deviceName, useDevices } from '@/components/device-select'
 import { fmtAgo, PageHeader } from '@/components/page'
+import { PhotoIntervalCard } from '@/components/photo-interval-card'
 import { Badge } from '@/components/ui/badge'
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from '@/components/ui/empty'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -12,6 +13,7 @@ export function DevicesPage() {
   return (
     <div>
       <PageHeader title="相框" description="點選一台相框，設定它的主題、時鐘、夜間時段和螢幕" />
+      <PhotoIntervalCard />
       {!data ? (
         <Skeleton className="h-64 w-full" />
       ) : data.devices.length === 0 ? (
