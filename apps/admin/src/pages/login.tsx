@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { legacy, setToken, client, ok, ApiError } from '@/lib/api'
 import { Bezel } from '@/components/frame'
 import { Mark } from '@/components/layout'
@@ -16,6 +16,7 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const input = useRef<HTMLInputElement>(null)
   const state = status.data?.state
   const setup = state === 'setup'
 
@@ -34,6 +35,8 @@ export function LoginPage() {
       setToken(password)
     } catch (err) {
       setError(err instanceof ApiError && err.status === 401 ? '密碼不正確' : errText(err))
+      // Typing again replaces the rejected password.
+      input.current?.select()
     } finally {
       setBusy(false)
     }
@@ -64,6 +67,7 @@ export function LoginPage() {
             <Field data-invalid={!!error}>
               <FieldLabel htmlFor="password">{setup ? '設定管理密碼' : '管理密碼'}</FieldLabel>
               <Input
+                ref={input}
                 id="password"
                 type="password"
                 autoFocus

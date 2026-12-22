@@ -1,6 +1,7 @@
 import { AlertCircleIcon } from 'lucide-react'
 import { useEffect, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
+import { ApiError } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
 export function useTitle(title: string) {
@@ -56,7 +57,14 @@ export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => v
   )
 }
 
-export const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
+/** What Chrome, Safari and Firefox call a request nothing answered. A proxy in front of the server says 502 to 504. */
+const NO_ANSWER = /^(Failed to fetch|Load failed|NetworkError)/
+const unreachable = (e: unknown) => (e instanceof TypeError && NO_ANSWER.test(e.message)) || (e instanceof ApiError && e.status >= 502 && e.status <= 504)
+
+export function errText(e: unknown): string {
+  if (unreachable(e)) return '連不上伺服器，請確認它正在執行。'
+  return e instanceof Error ? e.message : String(e)
+}
 
 export function fmtBytes(n: number): string {
   if (n < 1024) return `${n} B`
