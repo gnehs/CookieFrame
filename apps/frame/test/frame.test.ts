@@ -127,6 +127,36 @@ describe('frame page', () => {
     expect(revoked).toContain(first)
   })
 
+  test('keeps the old frame until the new one is decoded', async () => {
+    const gate = Promise.withResolvers<void>()
+    nextHandler = (n) =>
+      n === 0 ? frame('a', 21)
+      : n === 1 ? gate.promise.then(() => frame('b', 33))
+      : new Promise<Response>(() => {})
+    await open()
+    await page.waitForFunction(() => (document.getElementById('f') as HTMLImageElement).naturalWidth === 21)
+    await page.evaluate(() => {
+      const w = window as any
+      const orig = HTMLImageElement.prototype.decode
+      HTMLImageElement.prototype.decode = function () {
+        return new Promise<void>((resolve) => { w.__finishDecode = resolve }).then(() => orig.call(this))
+      }
+    })
+    gate.resolve()
+    await page.waitForFunction(() => !!(window as any).__finishDecode)
+    expect(await width()).toBe(21)
+    await page.evaluate(() => (window as any).__finishDecode())
+    await page.waitForFunction(() => (document.getElementById('f') as HTMLImageElement).naturalWidth === 33)
+    expect(await page.evaluate(() => document.images.length)).toBe(1)
+  })
+
+  test('swaps without img.decode', async () => {
+    nextHandler = (n) => (n === 0 ? frame('a', 21) : n === 1 ? frame('b', 33) : new Promise<Response>(() => {}))
+    await page.addInitScript(() => { (HTMLImageElement.prototype as any).decode = undefined })
+    await open()
+    await page.waitForFunction(() => (document.getElementById('f') as HTMLImageElement).naturalWidth === 33)
+  })
+
   test('re-polls immediately on 204 without changing the picture', async () => {
     nextHandler = (n) =>
       n === 0 ? frame('a', 21)

@@ -55,11 +55,19 @@
     var url = (window.URL || window.webkitURL).createObjectURL(blob);
     var mine = ++seq;
     var pre = new Image();
-    pre.onload = function () {
+    // Swap in the element that is already decoded; giving the visible one a new src would load it again.
+    function swap() {
       if (mine !== seq) { revoke(url); return; }
-      img.src = url;
+      pre.id = img.id;
+      img.parentNode.replaceChild(pre, img);
+      img = pre;
       if (shown) revoke(shown);
       shown = url;
+    }
+    pre.alt = '';
+    pre.onload = function () {
+      if (pre.decode) pre.decode().then(swap, swap);
+      else swap();
     };
     pre.onerror = function () { revoke(url); };
     pre.src = url;

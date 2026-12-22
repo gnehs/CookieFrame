@@ -12,6 +12,8 @@ export function useBlobUrl(path: string | null, key: unknown = path) {
     staleTime: Infinity,
     gcTime: 5 * 60_000,
     retry: false,
+    // A new version of the same image replaces the old one only once loaded; another path starts empty.
+    placeholderData: (prev: string | undefined, prevQuery) => (prevQuery?.queryKey[1] === path ? prev : undefined),
     queryFn: async () => URL.createObjectURL((await fetchBlob(path!)).blob),
   })
 }
