@@ -31,15 +31,16 @@ export const bubble: Theme = {
   bubbleClock: (p) => {
     if (!p.options.show.clock) return null
     const g = geometry(p)
+    // Glass needs a photo behind it to be seen at all.
+    const glass = p.options.clockStyle === 'glass' && p.photo !== null
     return {
       text: clockText(p.now, p.timeZone, p.options.hour12).time,
       rect: { x: g.m, y: g.m, w: p.size.width - 2 * g.m, h: p.size.height - 2 * g.m },
       align: g.side,
       edge: g.edge,
       height: g.height,
-      // Glass needs a photo behind it to be seen at all.
-      glass: p.options.clockStyle === 'glass' && p.photo !== null,
-      color: p.options.color,
+      glass,
+      color: p.options.color !== 'auto' ? p.options.color : glass ? '#ffffff' : 'photo',
     }
   },
   front: (p) => {

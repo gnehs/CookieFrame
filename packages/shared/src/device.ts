@@ -23,7 +23,8 @@ export const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 export const ThemeOptions = z.object({
   fontFamily: z.string().default('Noto Sans TC'),
   fontScale: z.number().min(0.5).max(2).default(1),
-  color: z.union([z.literal('auto'), z.string().regex(/^#[0-9a-fA-F]{6}$/)]).default('auto'),
+  /** `photo` colours the bubble clock's glass by the photo; everything else treats it as `auto`. */
+  color: z.union([z.enum(['auto', 'photo']), z.string().regex(/^#[0-9a-fA-F]{6}$/)]).default('auto'),
   /** glass: the clock is drawn as liquid glass bending the photo behind it, in themes that support it. */
   clockStyle: z.enum(['solid', 'glass']).default('solid'),
   /** The subject's head rises out of the picture, over the bar above it, in themes that support it. */

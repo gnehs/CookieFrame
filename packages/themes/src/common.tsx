@@ -20,7 +20,7 @@ export function rectStyle(r: Rect): CSSProperties {
 }
 
 export function textColor(options: ThemeOptions, auto = '#ffffff'): string {
-  return options.color === 'auto' ? auto : options.color
+  return options.color.startsWith('#') ? options.color : auto
 }
 
 /** Inter for Latin and digits; `fontFamily` picks the Chinese face behind it. */

@@ -144,11 +144,12 @@ describe('glass clock', () => {
 })
 
 describe('bubble clock in glass', () => {
-  test('lets the photo through and falls back to solid without one', async () => {
+  test('is colourless unless asked to take the photo\'s colour, and solid without a photo', async () => {
     const req = baseRequest('bubble', { width: 960, height: 540 })
     const glass = { ...req.options, clockStyle: 'glass' as const }
     req.photo = await loadPhoto('person-landscape')
     await expectMatchesBaseline('bubble-glass-960x540', (await renderFrame({ ...req, options: glass })).jpeg)
+    await expectMatchesBaseline('bubble-glass-photo-960x540', (await renderFrame({ ...req, options: { ...glass, color: 'photo' } })).jpeg)
     req.photo = null
     const solid = await renderFrame(req)
     expect(Buffer.from((await renderFrame({ ...req, options: glass })).jpeg).equals(Buffer.from(solid.jpeg))).toBe(true)
@@ -157,7 +158,7 @@ describe('bubble clock in glass', () => {
 
 describe('bubble clock digits', () => {
   const at = (text: string) =>
-    buildBubble({ text, rect: { x: 0, y: 0, w: 900, h: 500 }, align: 'left', edge: 'top', height: 200, color: 'auto', glass: false })
+    buildBubble({ text, rect: { x: 0, y: 0, w: 900, h: 500 }, align: 'left', edge: 'top', height: 200, color: 'photo', glass: false })
 
   test('are scattered, but the hour holds still while the minutes change', () => {
     const hour = (text: string) => at(text).glyphs.slice(0, 2)

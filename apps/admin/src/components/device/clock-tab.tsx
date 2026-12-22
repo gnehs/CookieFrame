@@ -65,9 +65,13 @@ const COLORS = [
 function ClockColor({ themes }: { themes: ThemeId[] }) {
   const { control } = useFormContext<Draft>()
   const { field } = useController({ control, name: 'themeOptions.color' })
-  const auto = field.value === 'auto'
   const glass = useWatch({ control, name: 'themeOptions.clockStyle' }) === 'glass'
-  const custom = !auto && !COLORS.some(([c]) => c === field.value)
+  const bubble = themes.includes('bubble')
+  // Solid bubbles take the photo's colour anyway, so only glass has the choice.
+  const photo = field.value === 'photo' && bubble && glass
+  const auto = !photo && !field.value.startsWith('#')
+  const custom = field.value.startsWith('#') && !COLORS.some(([c]) => c === field.value)
+  const words = [['auto', '自動', auto], ...(bubble && glass ? [['photo', '照片色', photo]] : [])] as [string, string, boolean][]
   const dot = 'size-8 rounded-full border border-input outline-2 outline-offset-2 outline-transparent transition-[outline-color] duration-150 focus-visible:ring-[3px] focus-visible:ring-ring/50'
   return (
     <div role="group" aria-labelledby="clock-color" className="flex flex-col gap-2.5">
@@ -75,23 +79,26 @@ function ClockColor({ themes }: { themes: ThemeId[] }) {
         文字顏色
       </span>
       <div className="flex flex-wrap items-center gap-2.5">
-        <button
-          type="button"
-          aria-pressed={auto}
-          onClick={() => field.onChange('auto')}
-          className={cn('h-8 rounded-full border border-input px-3 text-sm outline-2 outline-offset-2 outline-transparent transition-[outline-color] duration-150 focus-visible:ring-[3px] focus-visible:ring-ring/50', auto && 'bg-selected font-medium text-selected-foreground outline-primary')}
-        >
-          自動
-        </button>
+        {words.map(([value, name, on]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={on}
+            onClick={() => field.onChange(value)}
+            className={cn('h-8 rounded-full border border-input px-3 text-sm outline-2 outline-offset-2 outline-transparent transition-[outline-color] duration-150 focus-visible:ring-[3px] focus-visible:ring-ring/50', on && 'bg-selected font-medium text-selected-foreground outline-primary')}
+          >
+            {name}
+          </button>
+        ))}
         {COLORS.map(([c, name]) => (
           <button key={c} type="button" title={name} aria-label={name} aria-pressed={field.value === c} onClick={() => field.onChange(c)} style={{ background: c }} className={cn(dot, field.value === c && 'outline-primary')} />
         ))}
         <label title="自訂顏色" className={cn(dot, 'relative cursor-pointer overflow-hidden bg-[conic-gradient(#ff6b6b,#ffd166,#8ce99a,#74c0fc,#b197fc,#ff6b6b)] focus-within:ring-[3px] focus-within:ring-ring/50', custom && 'outline-primary')}>
           <span className="sr-only">自訂顏色</span>
-          <input type="color" value={auto ? '#ffffff' : field.value} onChange={(e) => field.onChange(e.target.value)} className="absolute inset-0 size-full cursor-pointer opacity-0" />
+          <input type="color" value={field.value.startsWith('#') ? field.value : '#ffffff'} onChange={(e) => field.onChange(e.target.value)} className="absolute inset-0 size-full cursor-pointer opacity-0" />
         </label>
       </div>
-      {auto && <p className="text-sm text-muted-foreground">{themes.includes('bubble') ? `泡泡主題會從照片取色。${glass ? '選白色就是無色玻璃。' : ''}` : '依照片的明暗選擇深色或淺色。'}</p>}
+      {auto && <p className="text-sm text-muted-foreground">{bubble ? (glass ? '泡泡主題用無色玻璃。' : '泡泡主題會從照片取色。') : '依照片的明暗選擇深色或淺色。'}</p>}
     </div>
   )
 }

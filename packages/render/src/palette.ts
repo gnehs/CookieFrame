@@ -78,7 +78,7 @@ function behind(pixels: Uint8Array, size: PixelSize, r: Rect) {
 export function tonesFor(pixels: Uint8Array, size: PixelSize, region: Rect, color: string, glass = false): Tones {
   const under = behind(pixels, size, region)
   let pick: Pick<Hue, 'hue' | 'chroma'> = { hue: K.greyHue, chroma: K.greyChroma }
-  if (color !== 'auto') {
+  if (color !== 'photo') {
     const rgb = [1, 3, 5].map((i) => Number.parseInt(color.slice(i, i + 2), 16)) as Rgb
     const [, a, b] = oklab(...rgb)
     if (glass && Math.hypot(a, b) < K.dull) return { first: rgb, second: rgb, overlap: rgb, clear: true }
