@@ -7,7 +7,7 @@ const RENDER_MODULE = '../render/index'
 export type RenderFn = (req: RenderRequest) => Promise<RenderResult>
 
 /**
- * The only import of src/render (owned by the render module). Loaded lazily so tests inject a fake
+ * The only import of the renderer itself (src/render/index). Loaded lazily so tests inject a fake
  * and a missing or broken render module degrades to photo-only frames instead of a crash.
  */
 export async function loadRenderer(log: (m: string) => void = console.error): Promise<RenderFn> {

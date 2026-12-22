@@ -6,6 +6,7 @@ import type { Candidate, Selector } from '../library/selector'
 import type { Asset } from '../library/types'
 import type { NotificationCenter } from '../notify/service'
 import { coverFrame, type PhotoPipeline } from '../photos/pipeline'
+import { designSize } from '../render/geometry'
 import type { CalendarProvider } from '../providers/calendar'
 import type { WeatherProvider } from '../providers/weather'
 import { isNight, nextMinute } from '../time'
@@ -247,14 +248,15 @@ export class FrameScheduler {
   private async prepareSlot(rt: Runtime, exclude: string | null): Promise<PhotoSlot | null> {
     const device = this.d.devices.get(rt.id)
     const size = (device && renderSize(device)) ?? DEFAULT_SIZE
+    const canvas = designSize(size, device?.settings.rotation ?? 0)
     const candidate = await this.d.selector.pickNext(rt.id, { accept: (a) => a.id !== exclude })
     if (!candidate) return null
-    const prepared = await this.d.pipeline.prepare(candidate, size)
+    const prepared = await this.d.pipeline.prepare(candidate, canvas)
     let paired: PhotoSlot['paired'] = null
     const theme = device ? this.themeFor(device, this.d.clock.now()) : 'lockscreen'
     if (theme === 'classic' && size.width > size.height && prepared.meta.height > prepared.meta.width) {
       const other = await this.d.selector.pickNext(rt.id, { accept: (a) => a.id !== candidate.asset.id && isPortraitAsset(a), maxDraws: 10 })
-      if (other) paired = { candidate: other, prepared: await this.d.pipeline.prepare(other, size) }
+      if (other) paired = { candidate: other, prepared: await this.d.pipeline.prepare(other, canvas) }
     }
     return { candidate, prepared, paired, layouts: new Map() }
   }

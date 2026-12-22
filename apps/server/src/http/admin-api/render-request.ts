@@ -2,6 +2,7 @@ import { DeviceSettings, PanelCalibration, ThemeId, ThemeOptions, toDeviceId, ty
 import { z } from 'zod'
 import { renderSize } from '../../devices/service'
 import type { Candidate } from '../../library/selector'
+import { designSize } from '../../render/geometry'
 import type { Services } from '../../services'
 
 const DEFAULT_SIZE: PixelSize = { width: 1920, height: 1080 }
@@ -60,7 +61,7 @@ export async function buildRenderRequest(s: Services, body: PreviewBody): Promis
       ? await candidateFor(s, shownId).catch(() => null)
       : await s.selector.pickNext('admin-preview', { maxDraws: 10 }).catch(() => null)
 
-  const photo = candidate ? await s.pipeline.prepare(candidate, size) : null
+  const photo = candidate ? await s.pipeline.prepare(candidate, designSize(size, rotation)) : null
   if (photo && body.matte === false) photo.matte = null
 
   const at = body.at ? new Date(body.at) : new Date()

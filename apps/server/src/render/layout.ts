@@ -11,7 +11,7 @@ import type {
   ThemeOptions,
 } from '@cookieframe/shared'
 import { themes, zonedParts, type Rect } from '@cookieframe/themes'
-import { LAYOUT_WEIGHTS as LW, MAX_UPSCALE, MIN_CROP_KEEP, PAIR_GAP, SUBJECT } from './constants'
+import { CROP_ZOOMS, LAYOUT_WEIGHTS as LW, MAX_UPSCALE, MIN_CROP_KEEP, PAIR_GAP, SUBJECT } from './constants'
 import { designSize, intersectArea, placementFor, sourceToCanvas, type Placement } from './geometry'
 import { buildTube, fitHeight, tubeInk } from './tube'
 import { alphaOf, checkOcclusion } from './occlusion'
@@ -155,7 +155,7 @@ export function candidateCrops(source: PixelSize, target: Pick<Rect, 'w' | 'h'>)
   const fullH = fullW / aspect
   const kept = (fullW * fullH) / (source.width * source.height)
   const out: NormRect[] = []
-  for (const z of [1, 0.85, 0.72]) {
+  for (const z of CROP_ZOOMS) {
     const cw = fullW * z
     const ch = fullH * z
     if (kept * z * z < MIN_CROP_KEEP || target.w / cw > MAX_UPSCALE) continue

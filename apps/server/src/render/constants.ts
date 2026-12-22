@@ -4,6 +4,8 @@
 export const MIN_CROP_KEEP = 0.45
 /** §7.2: never upscale the source more than this; beyond it, shrink and pad with blur. */
 export const MAX_UPSCALE = 1.5
+/** §7.2: crop sizes tried, as shares of the largest crop that fits the photo. */
+export const CROP_ZOOMS = [1, 0.85, 0.72] as const
 
 /** §8.2 occlusion gates. Fractions are of clock glyph pixels unless noted. */
 export const OCCLUSION = {
