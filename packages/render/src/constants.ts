@@ -199,12 +199,16 @@ export const BUBBLE_COLOUR = {
   onDarkMax: 0.69,
   lift: 0.17,
   step: 0.13,
+  /** Glass: how much standing out in hue counts, and the lightness of its two tones. */
+  glassContrast: 1.3,
+  glassOnBright: [0.48, 0.58],
+  glassOnDark: [0.78, 0.9],
 } as const
 
-/** The bubble clock in glass: coloured by the photo, so it takes more tint than the clear lock-screen clock. */
+/** The bubble clock in glass: nearly clear in the middle, with the photo's colour gathered along the edge. */
 export const BUBBLE_GLASS = {
-  digits: { milk: 0.58, milkEdge: 0.7, milkMax: 0.8, contrast: 2.4, bendZone: 0.4, bendReach: 1.5, rim: 0.05 },
-  dots: { milk: 0.5, milkEdge: 0.62, milkMax: 0.5, contrast: 1, bendZone: 0.4, bendReach: 0.4, rim: 0.05 },
+  digits: { milk: 0.07, milkEdge: 0.56, milkMax: 0.24, contrast: 1.4, bendZone: 0.4, bendReach: 1.5, rim: 0.05 },
+  dots: { milk: 0.34, milkEdge: 0.5, milkMax: 0.34, contrast: 1, bendZone: 0.4, bendReach: 0.4, rim: 0.05 },
   outline: 0.28,
   outlineWidth: 0.07,
 } as const

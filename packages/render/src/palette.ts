@@ -70,9 +70,10 @@ function behind(pixels: Uint8Array, size: PixelSize, r: Rect) {
 
 /**
  * Colours for a clock standing in `region` of the picture: a hue the photo has plenty of, but not the
- * one right behind the clock, at a lightness that stands out there. A `color` fixes the hue.
+ * one right behind the clock, at a lightness that stands out there. A `color` fixes the hue. Glass lets
+ * the photo through, so its tones are lighter and it needs a hue further from what is behind.
  */
-export function tonesFor(pixels: Uint8Array, size: PixelSize, region: Rect, color: string): Tones {
+export function tonesFor(pixels: Uint8Array, size: PixelSize, region: Rect, color: string, glass = false): Tones {
   const under = behind(pixels, size, region)
   let pick: Pick<Hue, 'hue' | 'chroma'> = { hue: K.greyHue, chroma: K.greyChroma }
   if (color !== 'auto') {
@@ -82,11 +83,15 @@ export function tonesFor(pixels: Uint8Array, size: PixelSize, region: Rect, colo
     const clash = Math.min(1, under.chroma / 0.08)
     let best = -Infinity
     for (const h of hues(pixels, size)) {
-      const score = Math.sqrt(h.share) + K.contrast * clash * (apart(h.hue, under.hue) / Math.PI)
+      const score = Math.sqrt(h.share) + (glass ? K.glassContrast : K.contrast) * clash * (apart(h.hue, under.hue) / Math.PI)
       if (score > best) (best = score), (pick = { hue: h.hue, chroma: Math.max(K.minChroma, Math.min(K.maxChroma, h.chroma * K.vivid)) })
     }
   }
-  const low = under.L > K.brightBehind ? K.onBright : Math.max(K.onDark, Math.min(K.onDarkMax, under.L + K.lift))
   const tone = (L: number) => fromLch(L, pick.chroma, pick.hue)
+  if (glass) {
+    const [first, second] = under.L > K.brightBehind ? K.glassOnBright : K.glassOnDark
+    return { first: tone(first), second: tone(second), overlap: tone(second) }
+  }
+  const low = under.L > K.brightBehind ? K.onBright : Math.max(K.onDark, Math.min(K.onDarkMax, under.L + K.lift))
   return { first: tone(low), second: tone(low + K.step), overlap: tone(Math.min(0.95, low + K.step * 1.75)) }
 }

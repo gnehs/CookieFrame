@@ -219,7 +219,7 @@ function drawnClock(theme: Theme, props: ThemeProps, base: Uint8Array, matte: Ui
   if (!spec) return null
   const bubble = buildBubble(spec)
   // Colours come from where the widest time would stand, so they hold from minute to minute.
-  const tones = tonesFor(base, size, buildBubble({ ...spec, text: '00:00' }).box, spec.color)
+  const tones = tonesFor(base, size, buildBubble({ ...spec, text: '00:00' }).box, spec.color, spec.glass)
   const { ink, glyphs } = bubbleInk(bubble, size)
   return { ink: solid(ink, tones.first), overallMin: 0, glyphs, draw: (o) => (spec.glass ? renderBubbleGlass : renderBubble)({ ...o, bubble, tones, size }) }
 }
