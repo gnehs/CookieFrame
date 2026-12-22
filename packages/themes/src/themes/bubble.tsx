@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react'
-import { EdgeNotification, EmptyBackground, Layer, PhotoImg, Scrim, font, fullRect, marginPx, shadow, unit, weatherText } from '../common'
+import { EdgeNotification, EmptyBackground, Layer, PhotoImg, Scrim, WeatherWords, estimateEm, font, fullRect, marginPx, shadow, unit, weatherCorner, weatherText } from '../common'
 import { clockText, formatDate, photoCaption } from '../format'
 import type { Theme, ThemeProps } from '../types'
 
@@ -10,8 +10,19 @@ function geometry(p: ThemeProps) {
   // The widest time is about 2.7 times as wide as it is tall.
   const height = p.options.show.clock ? Math.round(Math.min(290 * u, (p.size.width - 2 * m) / 2.7, p.size.height * 0.45)) : 0
   const farEdge: 'top' | 'bottom' = edge === 'top' ? 'bottom' : 'top'
-  const align: CSSProperties = side === 'right' ? { right: m, alignItems: 'flex-end' } : { left: m, alignItems: 'flex-start' }
-  return { u, m, edge, farEdge, side: side === 'right' ? ('right' as const) : ('left' as const), height, align }
+  return { u, m, edge, farEdge, side: side === 'right' ? ('right' as const) : ('left' as const), height }
+}
+
+/** What the words say. With a weather symbol, the date is on the left and the weather on the right. */
+function words(p: ThemeProps) {
+  const g = geometry(p)
+  const { period } = clockText(p.now, p.timeZone, p.options.hour12)
+  const date = [p.options.show.clock ? period : null, p.options.show.date ? formatDate(p.now, p.timeZone, p.options.dateFormat) : null]
+  const [first = '', second = ''] = p.options.show.location ? [p.meta, p.pairedMeta].map((meta) => photoCaption(meta, p.timeZone)) : []
+  const line = date.filter(Boolean).join('  ')
+  const left = Math.max(estimateEm(line) * 44, estimateEm(first) * 28) * g.u
+  const weather = weatherCorner(p, g.farEdge, { left, below: second !== '' })
+  return { first, second, weather, line: weather ? line : [line, weatherText(p)].filter(Boolean).join('  ') }
 }
 
 /** Fat overlapping digits in the photo's own colours, tucked into the corner where they hide least. */
@@ -43,32 +54,33 @@ export const bubble: Theme = {
       color: p.options.color !== 'auto' ? p.options.color : glass ? '#ffffff' : 'photo',
     }
   },
+  weatherIcon: (p) => words(p).weather?.icon ?? null,
   front: (p) => {
     const g = geometry(p)
-    const { period } = clockText(p.now, p.timeZone, p.options.hour12)
-    const line = [p.options.show.clock ? period : null, p.options.show.date ? formatDate(p.now, p.timeZone, p.options.dateFormat) : null, weatherText(p)]
-      .filter(Boolean)
-      .join('  ')
-    const captions = p.options.show.location ? [p.meta, p.pairedMeta].map((meta) => photoCaption(meta, p.timeZone)) : []
+    const { first, second, weather, line } = words(p)
     const text: CSSProperties = { ...font(p.options), color: '#ffffff', textShadow: shadow(p.emphasis.front, 1.5 * g.u), lineHeight: 1.2 }
     const small: CSSProperties = { fontSize: Math.round(28 * g.u), fontWeight: 500 }
     // All words stand across from the clock, which leaves its corner to the digits. With two photos,
     // each half has its own caption.
-    const other = g.side === 'left' ? 'right' : 'left'
-    const own = p.pairedMeta && g.side === 'right' ? captions[1] : captions[0]
-    const across = p.pairedMeta ? (g.side === 'right' ? captions[0] : captions[1]) : ''
-    const band = g.m + Math.round(170 * g.u)
+    const side = weather ? 'left' : g.side
+    const align: CSSProperties = side === 'right' ? { right: g.m, alignItems: 'flex-end' } : { left: g.m, alignItems: 'flex-start' }
+    const other = side === 'left' ? 'right' : 'left'
+    const own = p.pairedMeta && side === 'right' ? second : first
+    const across = p.pairedMeta ? (side === 'right' ? first : second) : ''
+    const reach = Math.max(g.m + Math.round(120 * g.u), (weather?.reach ?? 0) + Math.round(16 * g.u))
+    const band = reach + Math.round(50 * g.u)
     return (
       <Layer size={p.size}>
-        {line || own ? <Scrim rect={{ x: 0, y: g.farEdge === 'top' ? 0 : p.size.height - band, w: p.size.width, h: band }} emphasis={p.emphasis.front} from={g.farEdge} /> : null}
+        {line || own || weather ? <Scrim rect={{ x: 0, y: g.farEdge === 'top' ? 0 : p.size.height - band, w: p.size.width, h: band }} emphasis={p.emphasis.front} from={g.farEdge} /> : null}
         {line || own ? (
-          <div style={{ position: 'absolute', [g.farEdge]: g.m, display: 'flex', flexDirection: 'column', gap: 8 * g.u, ...text, ...g.align }}>
+          <div style={{ position: 'absolute', [g.farEdge]: g.m, display: 'flex', flexDirection: 'column', gap: 8 * g.u, ...text, ...align }}>
             {line ? <div style={{ fontSize: Math.round(44 * g.u), fontWeight: 600 }}>{line}</div> : null}
             {own ? <div style={small}>{own}</div> : null}
           </div>
         ) : null}
         {across ? <div style={{ position: 'absolute', [other]: g.m, [g.farEdge]: g.m, ...text, ...small }}>{across}</div> : null}
-        <EdgeNotification p={p} {...(g.farEdge === 'top' ? { top: g.m + Math.round(120 * g.u) } : { bottom: g.m + Math.round(120 * g.u) })} />
+        {weather ? <WeatherWords p={p} corner={weather} edge={g.farEdge} style={text} /> : null}
+        <EdgeNotification p={p} {...(g.farEdge === 'top' ? { top: reach } : { bottom: reach })} />
       </Layer>
     )
   },

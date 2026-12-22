@@ -27,6 +27,8 @@ export const ThemeOptions = z.object({
   color: z.union([z.enum(['auto', 'photo']), z.string().regex(/^#[0-9a-fA-F]{6}$/)]).default('auto'),
   /** glass: the clock is drawn as liquid glass bending the photo behind it, in themes that support it. */
   clockStyle: z.enum(['solid', 'glass']).default('solid'),
+  /** How the weather symbol is drawn, in themes that have one. Glass needs a photo; without one it is flat. */
+  weatherStyle: z.enum(['glass', 'flat']).default('glass'),
   /** The subject's head rises out of the picture, over the bar above it, in themes that support it. */
   popOut: z.boolean().default(false),
   dateFormat: z.string().default('M月d日 EEEE'),

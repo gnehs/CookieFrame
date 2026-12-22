@@ -104,8 +104,11 @@ export function planesBehind(backdrop: Uint8Array, inFront: Uint8Array | null, s
   return inpaint(planes, grown, w, h)
 }
 
+/** Share of a pixel that a surface at this depth covers. */
+export const cover = (depth: number, scale = 1) => Math.max(0, Math.min(1, depth * scale + 0.5))
+
 /** Colour of the glass where the tube is, seen over `planes`; those pixels outside it stay as they are. */
-export function pane(planes: Float32Array[], field: TubeField, tint: number[], thick: number, glass: Glass): Float32Array[] {
+function pane(planes: Float32Array[], field: TubeField, tint: number[], thick: number, glass: Glass): Float32Array[] {
   const { box, depth, nx, ny } = field
   const { w, h } = box
   const milk = milkFor(planes, depth, tint, glass)
@@ -131,6 +134,61 @@ export function pane(planes: Float32Array[], field: TubeField, tint: number[], t
       }
     }
   return out
+}
+
+export interface Pane {
+  field: TubeField
+  tint: number[]
+  thick: number
+  glass: Glass
+  /** Blur of what is behind the pane, in px. */
+  frost?: number
+}
+
+/**
+ * Panes of glass from back to front, each over what the ones before it show. All fields cover the
+ * same box, whose pixels are `seen`.
+ */
+export function renderPanes(o: {
+  seen: Float32Array[]
+  panes: Pane[]
+  /** Width of the dark line outside a pane, and its strength over the panes behind and over the photo. */
+  line: number
+  between: number
+  around: number
+  shadow: { blur: number; strength: number }
+}): { image: RgbaImage; box: Rect } {
+  const { box } = o.panes[0]!.field
+  const { w, h } = box
+  const n = w * h
+  let { seen } = o
+  const solid = new Float32Array(n)
+  for (const { field, tint, thick, glass, frost } of o.panes) {
+    const { depth } = field
+    const face = pane(frost ? seen.map((p) => blur(p, w, h, frost)) : seen, field, tint, thick, glass)
+    // A line of shade outside each pane keeps it apart from the one behind.
+    seen = seen.map((p, c) =>
+      p.map((v, i) => {
+        const a = cover(depth[i]!)
+        const shade = solid[i]! * o.between * Math.exp(-Math.max(0, -depth[i]!) / o.line)
+        return v * (1 - shade) * (1 - a) + face[c]![i]! * a
+      }),
+    )
+    for (let i = 0; i < n; i++) solid[i] = Math.max(solid[i]!, cover(depth[i]!))
+  }
+  const shade = blur(solid, w, h, o.shadow.blur)
+  const data = new Uint8Array(n * 4)
+  for (let i = 0; i < n; i++) {
+    const on = solid[i]!
+    const away = Math.max(0, -Math.max(...o.panes.map((p) => p.field.depth[i]!)))
+    const line = o.around * Math.exp(-away / o.line)
+    const alpha = on + Math.min(1, shade[i]! * o.shadow.strength + line) * (1 - on)
+    if (alpha <= 0) continue
+    // `seen` already holds the photo under a soft edge, so only the covered share is taken from it.
+    for (let c = 0; c < 3; c++) data[i * 4 + c] = Math.max(0, Math.min(255, Math.round((seen[c]![i]! * on) / alpha)))
+    data[i * 4 + 3] = Math.round(alpha * 255)
+  }
+  return { image: { width: w, height: h, data }, box }
 }
 
 export interface GlassInput {

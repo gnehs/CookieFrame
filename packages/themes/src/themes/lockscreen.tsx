@@ -5,12 +5,15 @@ import {
   Layer,
   PhotoImg,
   Scrim,
+  WeatherWords,
+  estimateEm,
   font,
   fullRect,
   marginPx,
   shadow,
   textColor,
   unit,
+  weatherCorner,
   weatherText,
 } from '../common'
 import { clockText, formatDate, photoCaption } from '../format'
@@ -39,6 +42,13 @@ function geometry(p: ThemeProps) {
         : { left: 0, width: p.size.width, alignItems: 'center' }
   const farEdge: 'top' | 'bottom' = edge === 'top' ? 'bottom' : 'top'
   return { u, m, dateSize, clockSize, dateInset, clockInset, edge, farEdge, side, align }
+}
+
+/** Captions of the photos, and the weather across from the clock when it has a symbol. */
+function farCorners(p: ThemeProps) {
+  const g = geometry(p)
+  const captions = p.options.show.location ? [p.meta, p.pairedMeta].map((meta) => photoCaption(meta, p.timeZone)) : []
+  return { captions, weather: weatherCorner(p, g.farEdge, { left: estimateEm(captions[0] ?? '') * 28 * g.u, below: !!captions[1] }) }
 }
 
 /** Clear glass needs a photo behind it to be seen at all. */
@@ -110,19 +120,20 @@ export const lockscreen: Theme = {
       color: textColor(p.options),
     }
   },
+  weatherIcon: (p) => farCorners(p).weather?.icon ?? null,
   front: (p) => {
     const g = geometry(p)
+    const { captions, weather } = farCorners(p)
     const { period } = clockText(p.now, p.timeZone, p.options.hour12)
     const top = [
       p.options.show.date ? formatDate(p.now, p.timeZone, p.options.dateFormat) : null,
       period,
-      weatherText(p),
+      weather ? null : weatherText(p),
     ]
       .filter(Boolean)
       .join('  ')
-    const captions = p.options.show.location ? [p.meta, p.pairedMeta].map((meta) => photoCaption(meta, p.timeZone)) : []
     const fg = textColor(p.options)
-    const farInset = g.m + Math.round(70 * g.u)
+    const farInset = Math.max(g.m + Math.round(70 * g.u), (weather?.reach ?? 0) + Math.round(16 * g.u))
     return (
       <Layer size={p.size}>
         {top ? (
@@ -160,6 +171,7 @@ export const lockscreen: Theme = {
             </div>
           ) : null,
         )}
+        {weather ? <WeatherWords p={p} corner={weather} edge={g.farEdge} style={{ ...font(p.options), color: fg, textShadow: shadow(p.emphasis.front, 1.5 * g.u) }} /> : null}
         <EdgeNotification p={p} {...(g.farEdge === 'top' ? { top: farInset } : { bottom: farInset })} />
       </Layer>
     )

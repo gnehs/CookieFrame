@@ -5,6 +5,7 @@ import sharp from 'sharp'
 import type { RenderRequest, ThemeId } from '@cookieframe/shared'
 import { baseRequest, loadPhoto } from '../../test-fixtures/fixtures'
 import { buildBubble } from '@cookieframe/render/bubble'
+import { weatherKind } from '@cookieframe/themes'
 import { inspectFrame, renderFrame } from './index'
 
 const BASELINES = join(import.meta.dir, '..', '..', 'test-fixtures', 'baselines')
@@ -153,6 +154,25 @@ describe('bubble clock in glass', () => {
     req.photo = null
     const solid = await renderFrame(req)
     expect(Buffer.from((await renderFrame({ ...req, options: glass })).jpeg).equals(Buffer.from(solid.jpeg))).toBe(true)
+  })
+})
+
+describe('weather symbol', () => {
+  test('is glass or flat as chosen, and flat without a photo', async () => {
+    const req = baseRequest('bubble', { width: 960, height: 540 })
+    const flat = { ...req.options, weatherStyle: 'flat' as const }
+    req.photo = await loadPhoto('person-landscape')
+    await expectMatchesBaseline('bubble-weather-flat-960x540', (await renderFrame({ ...req, options: flat })).jpeg)
+    req.photo = null
+    const [a, b] = [await renderFrame(req), await renderFrame({ ...req, options: flat })]
+    expect(Buffer.from(a.jpeg).equals(Buffer.from(b.jpeg))).toBe(true)
+  })
+
+  test('is known for every OpenWeatherMap id, by day and night', () => {
+    for (const id of ['01', '02', '03', '04', '09', '10', '11', '13', '50']) for (const half of ['d', 'n']) expect(weatherKind(id + half)).not.toBeNull()
+    expect(weatherKind('02n')).toBe('fair-night')
+    expect(weatherKind('10d,50d')).toBe('rain')
+    expect(weatherKind('')).toBeNull()
   })
 })
 

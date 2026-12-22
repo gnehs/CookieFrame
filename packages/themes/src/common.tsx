@@ -1,6 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react'
 import type { ActiveNotification, PixelSize, ThemeOptions } from '@cookieframe/shared'
-import type { Emphasis, Rect, RgbaImage, ThemeProps } from './types'
+import type { Emphasis, Rect, RgbaImage, ThemeProps, WeatherIcon, WeatherKind } from './types'
 
 /** Type unit: 1/1000 of the canvas short side, times the user's font scale. */
 export function unit(size: PixelSize, options: ThemeOptions): number {
@@ -210,8 +210,88 @@ export function EdgeNotification(props: { p: ThemeProps; dim?: boolean } & ({ bo
   )
 }
 
+/** OpenWeatherMap icon ids, without their day or night letter. */
+const KINDS: Record<string, [day: WeatherKind, night: WeatherKind]> = {
+  '01': ['clear-day', 'clear-night'],
+  '02': ['fair-day', 'fair-night'],
+  '03': ['partly-day', 'partly-night'],
+  '04': ['overcast', 'overcast'],
+  '09': ['drizzle', 'drizzle'],
+  '10': ['rain', 'rain'],
+  '11': ['thunder', 'thunder'],
+  '13': ['snow', 'snow'],
+  '50': ['fog', 'fog'],
+}
+
+/** OpenWeatherMap joins the ids of several conditions with commas, the main one first. */
+export function weatherKind(icon: string): WeatherKind | null {
+  return KINDS[icon.slice(0, 2)]?.[icon[2] === 'n' ? 1 : 0] ?? null
+}
+
+const WEATHER = { icon: 132, gap: 20, first: 44, second: 28, lead: 1.2, between: 8 } as const
+
+export interface WeatherCorner {
+  icon: WeatherIcon
+  /** How far the block reaches from the edge of the canvas. */
+  reach: number
+  /** Distance of the words from that edge. */
+  inset: number
+}
+
+/**
+ * The weather in the right-hand corner at `edge`: a symbol with the temperature and a word beside it.
+ * `left` is about how wide the text in the other corner is; the weather moves clear of it, and of a
+ * caption `below` it. Null when there is none to show or no symbol for it; the weather is then `weatherText`.
+ */
+export function weatherCorner(p: ThemeProps, edge: 'top' | 'bottom', o: { left: number; below: boolean }): WeatherCorner | null {
+  const kind = p.options.show.weather && p.weather ? weatherKind(p.weather.icon) : null
+  if (!kind) return null
+  const u = unit(p.size, p.options)
+  const m = marginPx(p.size, p.options)
+  const W = WEATHER
+  const words = (W.first * W.lead + W.between + W.second * W.lead) * u
+  const width = (W.icon + W.gap + Math.max(estimateEm(degrees(p)) * W.first, estimateEm(p.weather!.description) * W.second)) * u
+  const crowded = o.left + width + W.second * u > p.size.width - 2 * m
+  const inset = m + Math.round(crowded ? words + 40 * u : o.below ? 72 * u : 0)
+  const side = Math.round(W.icon * u)
+  const near = Math.round(inset + (words - side) / 2)
+  return {
+    icon: { kind, glass: p.options.weatherStyle === 'glass' && p.photo !== null, rect: { x: p.size.width - m - side, y: edge === 'top' ? near : p.size.height - near - side, w: side, h: side } },
+    inset,
+    reach: near + side,
+  }
+}
+
+const degrees = (p: ThemeProps) => `${Math.round(p.weather!.temperature)}${p.weather!.unit}`
+
+/** The words of `weatherCorner`; the pipeline draws its symbol. */
+export function WeatherWords({ p, corner, edge, style }: { p: ThemeProps; corner: WeatherCorner; edge: 'top' | 'bottom'; style: CSSProperties }) {
+  const u = unit(p.size, p.options)
+  const W = WEATHER
+  const { description } = p.weather!
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        right: p.size.width - corner.icon.rect.x + Math.round(W.gap * u),
+        [edge]: corner.inset,
+        height: Math.round((W.first * W.lead + W.between + W.second * W.lead) * u),
+        display: 'flex',
+        flexDirection: 'column',
+        justifyContent: 'center',
+        alignItems: 'flex-end',
+        gap: W.between * u,
+        ...style,
+        lineHeight: W.lead,
+      }}
+    >
+      <div style={{ fontSize: Math.round(W.first * u), fontWeight: 600 }}>{degrees(p)}</div>
+      {description ? <div style={{ fontSize: Math.round(W.second * u), fontWeight: 500 }}>{description}</div> : null}
+    </div>
+  )
+}
+
 export function weatherText(p: ThemeProps): string | null {
   if (!p.options.show.weather || !p.weather) return null
-  const w = p.weather
-  return `${Math.round(w.temperature)}${w.unit}${w.description ? ` ${w.description}` : ''}`
+  return [degrees(p), p.weather.description].filter(Boolean).join(' ')
 }

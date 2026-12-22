@@ -14,6 +14,7 @@ import { renderRgba, toLayer, type Layer } from './layer'
 import { tonesFor } from './palette'
 import { measureEmphasis } from './tone'
 import { buildTube, fitHeight, tubeInk } from './tube'
+import { renderFlatIcon, renderGlassIcon } from './weather-icon'
 
 export { computeLayout, type LayoutInput } from './layout'
 export { designSize } from './geometry'
@@ -353,6 +354,12 @@ export async function composeFrame(req: RenderRequest): Promise<ComposedFrame> {
   const covered = clockInk ?? ink
   if (covered && canvas?.subject) place(maskedSubject(canvas.subject, canvas.box, covered, design), canvas.box)
   if (front) children.push(fill(front.node, design))
+  const icon = theme.weatherIcon?.(props)
+  if (icon) {
+    const o = { icon, size: design, emphasis: props.emphasis.front }
+    const drawn = icon.glass ? renderGlassIcon({ ...o, backdrop: await renderRgba(stackOf(design, children, [behind, front]), design) }) : renderFlatIcon(o)
+    place(drawn.image, drawn.box)
+  }
   if (info) children.push(fill(info.node, design))
   if (identify) children.push(fill(identify.node, design))
 

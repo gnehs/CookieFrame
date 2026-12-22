@@ -219,3 +219,28 @@ export const BUBBLE_GLASS = {
   outline: 0.28,
   outlineWidth: 0.07,
 } as const
+
+/** Coloured parts are cloudier than the clouds, or a dark photo would turn the sun brown. */
+const TINTED = { milk: 0.62, milkEdge: 0.86, milkMax: 0.76, contrast: 1.5, bendZone: 0.45, bendReach: 1.2, rim: 0.07 } as const
+const CLOUDY = { ...TINTED, milk: 0.36, milkEdge: 0.68, milkMax: 0.62, bendReach: 0.7 } as const
+
+/** Weather symbols, in glass (`tint`) or in flat colour (`flat`). Lengths are shares of the symbol's height. */
+export const WEATHER_ICON = {
+  /** `thick` is how deep a body of this glass looks, which sets the width of its edge. */
+  materials: {
+    sun: { tint: [255, 186, 40], flat: [255, 194, 51], thick: 0.2, frost: 0, glass: TINTED },
+    moon: { tint: [255, 222, 140], flat: [255, 224, 138], thick: 0.2, frost: 0, glass: TINTED },
+    cloud: { tint: [255, 255, 255], flat: [255, 255, 255], thick: 0.24, frost: 0.022, glass: CLOUDY },
+    far: { tint: [196, 207, 224], flat: [176, 190, 211], thick: 0.18, frost: 0.022, glass: CLOUDY },
+    rain: { tint: [96, 172, 255], flat: [92, 172, 255], thick: 0.1, frost: 0, glass: TINTED },
+    snow: { tint: [255, 255, 255], flat: [255, 255, 255], thick: 0.06, frost: 0, glass: TINTED },
+    bolt: { tint: [255, 196, 36], flat: [255, 194, 51], thick: 0.12, frost: 0, glass: TINTED },
+    fog: { tint: [255, 255, 255], flat: [214, 222, 234], thick: 0.1, frost: 0.022, glass: CLOUDY },
+  },
+  outlineWidth: 0.012,
+  /** The dark line round a pane, over the panes behind it and over the photo. */
+  between: 0.3,
+  around: 0.25,
+  shadowBlur: 0.035,
+  shadow: { none: 0.2, soft: 0.3, strong: 0.42 },
+} as const

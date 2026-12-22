@@ -82,6 +82,29 @@ export interface BubbleClock {
   color: string
 }
 
+export type WeatherKind =
+  | 'clear-day'
+  | 'clear-night'
+  | 'fair-day'
+  | 'fair-night'
+  | 'partly-day'
+  | 'partly-night'
+  | 'overcast'
+  | 'drizzle'
+  | 'rain'
+  | 'thunder'
+  | 'snow'
+  | 'fog'
+
+/** A weather symbol the pipeline draws itself, over everything the theme draws. */
+export interface WeatherIcon {
+  kind: WeatherKind
+  /** Glass bending what is behind it, instead of flat colour. */
+  glass: boolean
+  /** A square. */
+  rect: Rect
+}
+
 export type ThemeNode = ReactElement | null
 
 export interface Theme {
@@ -112,6 +135,8 @@ export interface Theme {
   glassClock?(p: ThemeProps): GlassClock | null
   /** Where the bubble clock goes, for the theme that has one; drawn at the same depth as the glass clock. */
   bubbleClock?(p: ThemeProps): BubbleClock | null
+  /** Where the weather symbol goes; null, or absent, when the weather is only text or not shown. */
+  weatherIcon?(p: ThemeProps): WeatherIcon | null
   /** Text always above the subject (date, info, notification). Transparent elsewhere. */
   front(p: ThemeProps): ThemeNode
 }

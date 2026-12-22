@@ -17,7 +17,12 @@ export function ClockTab({ themes }: { themes: ThemeId[] }) {
   return (
     <div className="flex flex-col gap-6">
       {themes.length > 1 && <p className="text-sm text-muted-foreground">白天和夜間主題共用這些設定。</p>}
-      {(themes.includes('lockscreen') || themes.includes('bubble')) && <ClockStyle />}
+      {(themes.includes('lockscreen') || themes.includes('bubble')) && (
+        <>
+          <StyleChoice name="clockStyle" label="時鐘樣式" options={{ solid: '實心', glass: '玻璃' }} />
+          <StyleChoice name="weatherStyle" label="天氣圖示" options={{ glass: '玻璃', flat: '平面' }} />
+        </>
+      )}
       <SliderField name="themeOptions.fontScale" label="文字大小" min={0.5} max={2} step={0.05} format={(v) => `${Math.round(v * 100)}%`} />
       <SliderField name="themeOptions.margin" label="與畫面邊緣的距離" min={0} max={0.2} step={0.005} format={(v) => `${+(v * 100).toFixed(1)}%`} />
       <ClockColor themes={themes} />
@@ -35,19 +40,18 @@ export function ClockTab({ themes }: { themes: ThemeId[] }) {
   )
 }
 
-function ClockStyle() {
+function StyleChoice<K extends 'clockStyle' | 'weatherStyle'>({ name, label, options }: { name: K; label: string; options: Record<Draft['themeOptions'][K], string> }) {
   const { control } = useFormContext<Draft>()
-  const { field } = useController({ control, name: 'themeOptions.clockStyle' })
+  const { field } = useController({ control, name: `themeOptions.${name}` as 'themeOptions.clockStyle' | 'themeOptions.weatherStyle' })
   return (
     <Field>
-      <FieldLabel id="clock-style">時鐘樣式</FieldLabel>
-      <ToggleGroup type="single" variant="outline" aria-labelledby="clock-style" value={field.value} onValueChange={(v) => v && field.onChange(v)} className="w-full">
-        <ToggleGroupItem value="solid" className="flex-1">
-          實心
-        </ToggleGroupItem>
-        <ToggleGroupItem value="glass" className="flex-1">
-          玻璃
-        </ToggleGroupItem>
+      <FieldLabel id={name}>{label}</FieldLabel>
+      <ToggleGroup type="single" variant="outline" aria-labelledby={name} value={field.value} onValueChange={(v) => v && field.onChange(v)} className="w-full">
+        {Object.entries<string>(options).map(([value, text]) => (
+          <ToggleGroupItem key={value} value={value} className="flex-1">
+            {text}
+          </ToggleGroupItem>
+        ))}
       </ToggleGroup>
     </Field>
   )

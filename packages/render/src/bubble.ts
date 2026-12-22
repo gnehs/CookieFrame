@@ -2,7 +2,7 @@ import type { PixelSize } from '@cookieframe/shared'
 import type { BubbleClock, Emphasis, Rect, RgbaImage } from '@cookieframe/themes'
 import { blur } from './blur'
 import { BUBBLE as B, BUBBLE_GLASS as G } from './constants'
-import { pane, planesBehind } from './glass'
+import { cover, planesBehind, renderPanes, type Pane } from './glass'
 import type { Tones } from './palette'
 import { tubeField, type Tube } from './tube'
 
@@ -168,8 +168,6 @@ export function buildBubble(clock: BubbleClock): Bubble {
   }
 }
 
-const cover = (depth: number, scale = 1) => Math.max(0, Math.min(1, depth * scale + 0.5))
-
 /** Solid coverage of the whole clock on the canvas at `scale`, with its digits' columns. */
 export function bubbleInk(b: Bubble, size: PixelSize, scale = 1) {
   const w = Math.ceil(size.width * scale)
@@ -246,46 +244,20 @@ export function renderBubble({ backdrop, bubble, tones, size, emphasis }: Bubble
  * The same clock in coloured glass. Each layer is a pane over the one before it, so where digits
  * overlap the front one bends the edge of the digit behind.
  */
-export function renderBubbleGlass(input: BubbleInput & { inFront: Uint8Array | null }): { image: RgbaImage; box: Rect } {
-  const { backdrop, bubble, tones, size, emphasis, inFront } = input
+export function renderBubbleGlass({ backdrop, bubble, tones, size, emphasis, inFront }: BubbleInput & { inFront: Uint8Array | null }): { image: RgbaImage; box: Rect } {
+  const tall = bubble.box.h
   const thick = bubble.layers[0].half * 2
-  const reach = Math.ceil(bubble.box.h * B.shadowBlur * 3)
-  const parts = [...bubble.layers, bubble.dots]
-  const fields = parts.map((t) => tubeField(t, size, reach))
-  const { box } = fields[0]!
-  const { w, h } = box
-  const n = w * h
+  const reach = Math.ceil(tall * B.shadowBlur * 3)
   const kind = tones.clear ? G.clear : G.digits
-  let seen = planesBehind(backdrop, inFront, size, box, thick)
-  const solid = new Float32Array(n)
-  parts.forEach((part, k) => {
-    const { depth } = fields[k]!
-    const dots = part === bubble.dots
-    const under = dots ? seen.map((p) => blur(p, w, h, bubble.box.h * B.frost)) : seen
-    const face = pane(under, fields[k]!, dots ? [255, 255, 255] : k === 0 ? tones.first : tones.second, part.half * 2, dots ? G.dots : kind)
-    // A line of shade outside each pane keeps it apart from the one behind.
-    const line = Math.max(1, thick * G.outlineWidth)
-    seen = seen.map((p, c) =>
-      p.map((v, i) => {
-        const a = cover(depth[i]!)
-        const shade = solid[i]! * G.outline * Math.exp(-Math.max(0, -depth[i]!) / line)
-        return v * (1 - shade) * (1 - a) + face[c]![i]! * a
-      }),
-    )
-    for (let i = 0; i < n; i++) solid[i] = Math.max(solid[i]!, cover(depth[i]!))
-  })
-  const shade = blur(solid, w, h, bubble.box.h * B.shadowBlur)
-  const data = new Uint8Array(n * 4)
-  for (let i = 0; i < n; i++) {
-    const on = solid[i]!
+  const digits = bubble.layers.map((t, k): Pane => ({ field: tubeField(t, size, reach), tint: k === 0 ? tones.first : tones.second, thick, glass: kind }))
+  const dots: Pane = { field: tubeField(bubble.dots, size, reach), tint: [255, 255, 255], thick: bubble.dots.half * 2, glass: G.dots, frost: tall * B.frost }
+  return renderPanes({
+    seen: planesBehind(backdrop, inFront, size, digits[0]!.field.box, thick),
+    panes: [...digits, dots],
+    line: Math.max(1, thick * G.outlineWidth),
+    between: G.outline,
     // Clear glass has no colour to stand out with, so a dark line runs round it.
-    const away = Math.max(0, -Math.max(...fields.map((f) => f.depth[i]!)))
-    const line = tones.clear ? G.clearOutline * Math.exp(-away / Math.max(1, thick * G.outlineWidth)) : 0
-    const alpha = on + Math.min(1, shade[i]! * B.shadow[emphasis] + line) * (1 - on)
-    if (alpha <= 0) continue
-    // `seen` already holds the photo under a soft edge, so only the covered share is taken from it.
-    for (let c = 0; c < 3; c++) data[i * 4 + c] = Math.max(0, Math.min(255, Math.round((seen[c]![i]! * on) / alpha)))
-    data[i * 4 + 3] = Math.round(alpha * 255)
-  }
-  return { image: { width: w, height: h, data }, box }
+    around: tones.clear ? G.clearOutline : 0,
+    shadow: { blur: tall * B.shadowBlur, strength: B.shadow[emphasis] },
+  })
 }
