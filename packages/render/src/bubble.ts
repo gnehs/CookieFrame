@@ -80,10 +80,25 @@ function edge(lines: Line[], half: number, side: 1 | -1, rows: number, height: n
   return out
 }
 
-const ROWS = 48
+const ROWS = 72
+/** Room above and below a digit, in digit heights, for what turning and shifting push out. */
+const SPILL = 0.25
+
+/** Two numbers from -1 to 1 that look random but are always the same for the same text. */
+function scatter(text: string): [number, number] {
+  let h = 2166136261
+  for (const c of text) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
+  const next = () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507)
+    h = Math.imul(h ^ (h >>> 13), 3266489909)
+    h ^= h >>> 16
+    return ((h >>> 0) / 0xffffffff) * 2 - 1
+  }
+  return [next(), next()]
+}
 
 export function buildBubble(clock: BubbleClock): Bubble {
-  const h = clock.height
+  const h = clock.height * B.digit
   const half = (h * B.pen) / 2
   const line = h - 2 * half
   const chars = [...clock.text]
@@ -94,17 +109,24 @@ export function buildBubble(clock: BubbleClock): Bubble {
   const glyphs: Bubble['glyphs'] = []
   let seam = 0
   let right: Float64Array | null = null
+  let turn = 0
   digits.forEach((d, k) => {
-    const lean = B.lean[(k + 4 - digits.length) % 4]! * TURN
+    // Drawn from the time up to this digit, so the hour stays put while the minutes change.
+    const [spin, shiftY] = scatter(digits.slice(0, k + 1).join(''))
+    // Turned against its neighbour, or two digits could end up leaning the same way like italics.
+    turn = k === 0 ? Math.sign(spin) || 1 : -turn
+    const lean = turn * (B.leanMin + (B.leanMax - B.leanMin) * Math.abs(spin)) * TURN
     const shape = DIGITS[d]!
     const w = Math.max(...shape.flat().map((p) => p[0]))
+    const middle = h * (0.5 + SPILL + B.drift * shiftY)
     const turned = shape.map((l) =>
       l.map(([x, y]): Point => {
         const [dx, dy] = [(x - w / 2) * line, (y - 0.5) * line]
-        return [dx * Math.cos(lean) - dy * Math.sin(lean), h / 2 + dx * Math.sin(lean) + dy * Math.cos(lean)]
+        return [dx * Math.cos(lean) - dy * Math.sin(lean), middle + dx * Math.sin(lean) + dy * Math.cos(lean)]
       }),
     )
-    const left = edge(turned, half, -1, ROWS, h)
+    const span = h * (1 + 2 * SPILL)
+    const left = edge(turned, half, -1, ROWS, span)
     // Moved up to the digit before it until they overlap by the same depth, whatever their shapes.
     let shift = Math.max(...left)
     if (right) {
@@ -114,21 +136,24 @@ export function buildBubble(clock: BubbleClock): Bubble {
       if (k - 1 === colonAfter) seam = (Math.max(...right) + shift - Math.max(...left)) / 2
     }
     const lines = turned.map((l) => l.map(([x, y]): Point => [x + shift, y]))
-    right = edge(lines, half, 1, ROWS, h)
+    right = edge(lines, half, 1, ROWS, span)
     placed.push(lines)
     glyphs.push({ x0: shift - Math.max(...left), x1: Math.max(...right) })
   })
 
+  const ys = placed.flat(2).map((p) => p[1])
+  const top = Math.min(...ys) - half
+  const height = Math.max(...ys) + half - top
   const width = Math.max(...glyphs.map((g) => g.x1))
   const { rect } = clock
   const x = clock.align === 'left' ? rect.x : rect.x + rect.w - width
-  const y = clock.edge === 'top' ? rect.y : rect.y + rect.h - h
-  const box: Rect = { x, y, w: width, h }
+  const y = clock.edge === 'top' ? rect.y : rect.y + rect.h - height
+  const box: Rect = { x, y, w: width, h: height }
   const tube = (which: number): Tube => ({
     segments: placed
       .filter((_, k) => k % 2 === which)
       .flat()
-      .flatMap((l) => l.slice(1).map((b, i) => ({ a: [l[i]![0] + x, l[i]![1] + y] as Point, b: [b[0] + x, b[1] + y] as Point, cutA: false, cutB: false }))),
+      .flatMap((l) => l.slice(1).map((b, i) => ({ a: [l[i]![0] + x, l[i]![1] - top + y] as Point, b: [b[0] + x, b[1] - top + y] as Point, cutA: false, cutB: false }))),
     half,
     dots: [],
     cells: [],
@@ -137,7 +162,7 @@ export function buildBubble(clock: BubbleClock): Bubble {
   const r = h * B.dot
   return {
     layers: [tube(0), tube(1)],
-    dots: { segments: [], half: r, dots: B.dots.map((d) => ({ at: [x + seam + d.x * h, y + d.y * h] as Point, r })), cells: [], box },
+    dots: { segments: [], half: r, dots: B.dots.map((d) => ({ at: [x + seam + d.x * h, y + h * (SPILL + d.y) - top] as Point, r })), cells: [], box },
     glyphs: glyphs.map((g) => ({ x0: Math.floor(g.x0 + x), x1: Math.ceil(g.x1 + x) })),
     box,
   }
@@ -230,13 +255,14 @@ export function renderBubbleGlass(input: BubbleInput & { inFront: Uint8Array | n
   const { box } = fields[0]!
   const { w, h } = box
   const n = w * h
+  const kind = tones.clear ? G.clear : G.digits
   let seen = planesBehind(backdrop, inFront, size, box, thick)
   const solid = new Float32Array(n)
   parts.forEach((part, k) => {
     const { depth } = fields[k]!
     const dots = part === bubble.dots
     const under = dots ? seen.map((p) => blur(p, w, h, bubble.box.h * B.frost)) : seen
-    const face = pane(under, fields[k]!, dots ? [255, 255, 255] : k === 0 ? tones.first : tones.second, part.half * 2, dots ? G.dots : G.digits)
+    const face = pane(under, fields[k]!, dots ? [255, 255, 255] : k === 0 ? tones.first : tones.second, part.half * 2, dots ? G.dots : kind)
     // A line of shade outside each pane keeps it apart from the one behind.
     const line = Math.max(1, thick * G.outlineWidth)
     seen = seen.map((p, c) =>
@@ -252,7 +278,10 @@ export function renderBubbleGlass(input: BubbleInput & { inFront: Uint8Array | n
   const data = new Uint8Array(n * 4)
   for (let i = 0; i < n; i++) {
     const on = solid[i]!
-    const alpha = on + shade[i]! * B.shadow[emphasis] * (1 - on)
+    // Clear glass has no colour to stand out with, so a dark line runs round it.
+    const away = Math.max(0, -Math.max(...fields.map((f) => f.depth[i]!)))
+    const line = tones.clear ? G.clearOutline * Math.exp(-away / Math.max(1, thick * G.outlineWidth)) : 0
+    const alpha = on + Math.min(1, shade[i]! * B.shadow[emphasis] + line) * (1 - on)
     if (alpha <= 0) continue
     // `seen` already holds the photo under a soft edge, so only the covered share is taken from it.
     for (let c = 0; c < 3; c++) data[i * 4 + c] = Math.max(0, Math.min(255, Math.round((seen[c]![i]! * on) / alpha)))

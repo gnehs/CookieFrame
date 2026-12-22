@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useController, useFormContext } from 'react-hook-form'
+import { useController, useFormContext, useWatch } from 'react-hook-form'
 import { formatDate } from '../../../../../packages/themes/src/format'
 import type { ThemeId } from '@cookieframe/shared'
 import type { Draft } from '@/components/device/draft'
@@ -66,6 +66,7 @@ function ClockColor({ themes }: { themes: ThemeId[] }) {
   const { control } = useFormContext<Draft>()
   const { field } = useController({ control, name: 'themeOptions.color' })
   const auto = field.value === 'auto'
+  const glass = useWatch({ control, name: 'themeOptions.clockStyle' }) === 'glass'
   const custom = !auto && !COLORS.some(([c]) => c === field.value)
   const dot = 'size-8 rounded-full border border-input outline-2 outline-offset-2 outline-transparent transition-[outline-color] duration-150 focus-visible:ring-[3px] focus-visible:ring-ring/50'
   return (
@@ -90,7 +91,7 @@ function ClockColor({ themes }: { themes: ThemeId[] }) {
           <input type="color" value={auto ? '#ffffff' : field.value} onChange={(e) => field.onChange(e.target.value)} className="absolute inset-0 size-full cursor-pointer opacity-0" />
         </label>
       </div>
-      {auto && <p className="text-sm text-muted-foreground">{themes.includes('bubble') ? '泡泡主題會從照片取色。' : '依照片的明暗選擇深色或淺色。'}</p>}
+      {auto && <p className="text-sm text-muted-foreground">{themes.includes('bubble') ? `泡泡主題會從照片取色。${glass ? '選白色就是無色玻璃。' : ''}` : '依照片的明暗選擇深色或淺色。'}</p>}
     </div>
   )
 }

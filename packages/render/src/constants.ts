@@ -162,8 +162,12 @@ export const BUBBLE = {
   pen: 0.215,
   /** Superellipse exponent of the bowls; 2 is an ellipse. */
   squareness: 2.15,
-  /** Degrees each digit leans, by its place in HH:mm. */
-  lean: [3.5, -3, 3, -2.5],
+  /** Digit height within the clock's; the rest is room to move. */
+  digit: 0.92,
+  /** Degrees a digit turns, and how far it moves up or down, both picked at random within these. */
+  leanMin: 4,
+  leanMax: 11,
+  drift: 0.055,
   /** How deep neighbours reach into each other; the pair around the colon hardly touches. */
   overlap: 0.115,
   colonOverlap: -0.015,
@@ -209,6 +213,9 @@ export const BUBBLE_COLOUR = {
 export const BUBBLE_GLASS = {
   digits: { milk: 0.07, milkEdge: 0.56, milkMax: 0.24, contrast: 1.4, bendZone: 0.4, bendReach: 1.5, rim: 0.05 },
   dots: { milk: 0.34, milkEdge: 0.5, milkMax: 0.34, contrast: 1, bendZone: 0.4, bendReach: 0.4, rim: 0.05 },
+  /** Without any colour. */
+  clear: { milk: 0.06, milkEdge: 0.3, milkMax: 0.22, contrast: 1.4, bendZone: 0.4, bendReach: 1.5, rim: 0.05 },
+  clearOutline: 0.3,
   outline: 0.28,
   outlineWidth: 0.07,
 } as const

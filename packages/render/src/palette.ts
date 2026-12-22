@@ -10,6 +10,8 @@ export interface Tones {
   first: Rgb
   second: Rgb
   overlap: Rgb
+  /** Glass without a colour of its own. */
+  clear: boolean
 }
 
 const BINS = 24
@@ -77,7 +79,9 @@ export function tonesFor(pixels: Uint8Array, size: PixelSize, region: Rect, colo
   const under = behind(pixels, size, region)
   let pick: Pick<Hue, 'hue' | 'chroma'> = { hue: K.greyHue, chroma: K.greyChroma }
   if (color !== 'auto') {
-    const [, a, b] = oklab(...([1, 3, 5].map((i) => Number.parseInt(color.slice(i, i + 2), 16)) as Rgb))
+    const rgb = [1, 3, 5].map((i) => Number.parseInt(color.slice(i, i + 2), 16)) as Rgb
+    const [, a, b] = oklab(...rgb)
+    if (glass && Math.hypot(a, b) < K.dull) return { first: rgb, second: rgb, overlap: rgb, clear: true }
     pick = { hue: Math.atan2(b, a), chroma: Math.hypot(a, b) }
   } else {
     const clash = Math.min(1, under.chroma / 0.08)
@@ -90,8 +94,8 @@ export function tonesFor(pixels: Uint8Array, size: PixelSize, region: Rect, colo
   const tone = (L: number) => fromLch(L, pick.chroma, pick.hue)
   if (glass) {
     const [first, second] = under.L > K.brightBehind ? K.glassOnBright : K.glassOnDark
-    return { first: tone(first), second: tone(second), overlap: tone(second) }
+    return { first: tone(first), second: tone(second), overlap: tone(second), clear: false }
   }
   const low = under.L > K.brightBehind ? K.onBright : Math.max(K.onDark, Math.min(K.onDarkMax, under.L + K.lift))
-  return { first: tone(low), second: tone(low + K.step), overlap: tone(Math.min(0.95, low + K.step * 1.75)) }
+  return { first: tone(low), second: tone(low + K.step), overlap: tone(Math.min(0.95, low + K.step * 1.75)), clear: false }
 }

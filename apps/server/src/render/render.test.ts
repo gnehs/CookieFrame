@@ -4,6 +4,7 @@ import pixelmatch from 'pixelmatch'
 import sharp from 'sharp'
 import type { RenderRequest, ThemeId } from '@cookieframe/shared'
 import { baseRequest, loadPhoto } from '../../test-fixtures/fixtures'
+import { buildBubble } from '@cookieframe/render/bubble'
 import { inspectFrame, renderFrame } from './index'
 
 const BASELINES = join(import.meta.dir, '..', '..', 'test-fixtures', 'baselines')
@@ -151,6 +152,28 @@ describe('bubble clock in glass', () => {
     req.photo = null
     const solid = await renderFrame(req)
     expect(Buffer.from((await renderFrame({ ...req, options: glass })).jpeg).equals(Buffer.from(solid.jpeg))).toBe(true)
+  })
+})
+
+describe('bubble clock digits', () => {
+  const at = (text: string) =>
+    buildBubble({ text, rect: { x: 0, y: 0, w: 900, h: 500 }, align: 'left', edge: 'top', height: 200, color: 'auto', glass: false })
+
+  test('are scattered, but the hour holds still while the minutes change', () => {
+    const hour = (text: string) => at(text).glyphs.slice(0, 2)
+    expect(at('10:09')).toEqual(at('10:09'))
+    expect(hour('10:09')).toEqual(hour('10:48'))
+    // The same digit stands differently in each place.
+    const widths = at('22:22').glyphs.map((g) => g.x1 - g.x0)
+    expect(new Set(widths).size).toBeGreaterThan(1)
+  })
+
+  test('stay inside the clock box at every minute', () => {
+    for (let m = 0; m < 1440; m++) {
+      const b = at(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`)
+      expect(b.box.h).toBeLessThan(200 * 1.1)
+      expect(b.box.w).toBeLessThan(200 * 2.7)
+    }
   })
 })
 
