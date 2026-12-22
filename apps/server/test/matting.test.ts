@@ -177,6 +177,11 @@ describe('matting (§8.1)', () => {
     expect(matting.status().available).toBe(true)
   })
 
+  test('the model version names the revision that tools/matting-model exports', () => {
+    const revision = readFileSync(join(import.meta.dir, '../../../tools/matting-model/export.py'), 'utf8').match(/^REVISION = "(\w+)"/m)![1]!
+    expect(MODEL_VERSION.split('@')[1]).toBe(revision.slice(0, 12))
+  })
+
   test('MATTING_DEVICE accepts auto, cpu and cuda only', () => {
     expect(parseMattingDevice(undefined)).toBe('auto')
     expect(parseMattingDevice('CUDA')).toBe('cuda')
