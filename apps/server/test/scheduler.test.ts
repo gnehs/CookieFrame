@@ -4,18 +4,23 @@ import { DEFAULT_TIMING } from '../src/config'
 import type { Device, DeviceService } from '../src/devices/service'
 import type { LayoutStore } from '../src/frame/layouts'
 import { FrameScheduler, INFO_VISIBLE_MS } from '../src/frame/scheduler'
-import type { Candidate, Selector } from '../src/library/selector'
+import type { Accounts } from '../src/library/accounts'
+import type { PhotoAnalyzer } from '../src/library/filters'
+import type { History } from '../src/library/history'
+import { Selector, type Candidate } from '../src/library/selector'
+import type { Asset } from '../src/library/types'
 import { NotificationCenter } from '../src/notify/service'
 import type { PhotoPipeline } from '../src/photos/pipeline'
 import type { CalendarProvider } from '../src/providers/calendar'
 import type { WeatherProvider } from '../src/providers/weather'
+import { AccountSettings } from '../src/settings/legacy'
 import { FakeClock } from './helpers/harness'
 
 const ID = toDeviceId('frame')
 // 2026-12-21 21:59:30 in Asia/Taipei (13:59:30Z).
 const START = Date.UTC(2026, 11, 21, 13, 59, 30)
 
-function setup(settings: Partial<DeviceSettings> = {}, seconds: number | (() => number) = 45, matte: Uint8Array | null = null, loaded: (assetId: string) => Promise<void> = async () => {}) {
+function setup(settings: Partial<DeviceSettings> = {}, seconds: number | (() => number) = 45, matte: Uint8Array | null = null, loaded: (assetId: string) => Promise<void> = async () => {}, library: Selector | null = null) {
   const clock = new FakeClock(START)
   const renders: { at: number; req: RenderRequest }[] = []
   const device: Device = {
@@ -31,7 +36,7 @@ function setup(settings: Partial<DeviceSettings> = {}, seconds: number | (() => 
   let n = 0
   const loads: string[] = []
   const stored = new Map<string, Layout>()
-  const selector = {
+  const selector = library ?? {
     pickNext: async () => ({ asset: { id: `asset-${++n}` }, account: {} }) as unknown as Candidate,
   } as unknown as Selector
   const pipeline = {
@@ -39,7 +44,7 @@ function setup(settings: Partial<DeviceSettings> = {}, seconds: number | (() => 
       loads.push(c.asset.id)
       await loaded(c.asset.id)
       return {
-        meta: { assetId: c.asset.id, width: 4, height: 3, takenAt: null, city: '', country: '', description: '', faces: [] },
+        meta: { assetId: c.asset.id, width: c.asset.width ?? 4, height: c.asset.height ?? 3, takenAt: null, city: '', country: '', description: '', faces: [] },
         source: new Uint8Array(),
         matte,
       }
@@ -68,6 +73,39 @@ function setup(settings: Partial<DeviceSettings> = {}, seconds: number | (() => 
   })
   return { clock, renders, scheduler, notifications, stored, loads }
 }
+
+/** The real selector over a library that hands out `assets` in order, over and over. */
+function libraryOf(assets: Asset[]): Selector {
+  let at = 0
+  const client = {
+    countAssets: async () => assets.length,
+    searchRandom: async (_q: unknown, n: number) => Array.from({ length: n }, () => assets[at++ % assets.length]!),
+  }
+  const accounts = { usable: [{ client, settings: AccountSettings.parse({ ImmichServerUrl: 'http://one', ApiKey: 'k' }) }], record: () => {} }
+  const analyzer = { analyze: async () => null, verdict: () => ({ allowed: true }) }
+  return new Selector(accounts as unknown as Accounts, analyzer as unknown as PhotoAnalyzer, { recent: () => [] } as unknown as History, () => 12)
+}
+
+const shot = (id: string, width: number, height: number) => ({ id, type: 'IMAGE', width, height }) as unknown as Asset
+
+describe('portrait pairs (§7.2)', () => {
+  const show = async (assets: Asset[]) => {
+    const { clock, renders, scheduler } = setup({}, 45, null, undefined, libraryOf(assets))
+    scheduler.touch(ID)
+    await clock.advance(0)
+    const { photo, pairedPhoto } = renders[0]!.req
+    return [photo?.meta.assetId, pairedPhoto?.meta.assetId]
+  }
+  const landscapes = Array.from({ length: 19 }, (_, i) => shot(`wide-${i}`, 1600, 1200))
+
+  test('a portrait finds its partner in a library that is mostly landscape', async () => {
+    expect(await show([shot('tall-1', 1200, 1600), ...landscapes, shot('tall-2', 1200, 1600)])).toEqual(['tall-1', 'tall-2'])
+  })
+
+  test('the only portrait is shown alone', async () => {
+    expect(await show([shot('tall-1', 1200, 1600), ...landscapes])).toEqual(['tall-1', undefined])
+  })
+})
 
 describe('scheduler (§7.1)', () => {
   test('pre-renders before the minute and publishes exactly at :00', async () => {

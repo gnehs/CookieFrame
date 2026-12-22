@@ -263,7 +263,7 @@ export class FrameScheduler {
       ? { theme: this.themeFor(device, this.d.clock.now()), options: device.settings.themeOptions }
       : { theme: 'lockscreen' as const, options: ThemeOptions.parse({}) }
     if (hasRoomForPair(theme, canvas, options) && prepared.meta.height > prepared.meta.width) {
-      const other = await this.d.selector.pickNext(rt.id, { accept: (a) => a.id !== candidate.asset.id && isPortraitAsset(a), maxDraws: 10 })
+      const other = await this.d.selector.pickNext(rt.id, { accept: (a) => a.id !== candidate.asset.id && isPortraitAsset(a) })
       if (other) paired = { candidate: other, prepared: await this.d.pipeline.prepare(other, canvas) }
     }
     return { candidate, prepared, paired, layouts: new Map() }
