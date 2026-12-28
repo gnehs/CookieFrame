@@ -17,7 +17,9 @@ export async function encodeJpeg(rgba: Uint8Array, size: PixelSize, o: EncodeOpt
     .jpeg({
       quality: o.preserveDetail ? Math.max(95, o.quality) : o.quality,
       chromaSubsampling: o.preserveDetail ? '4:4:4' : '4:2:0',
-      mozjpeg: true,
+      // mozjpeg's own table without its search: about ten times faster for a file a third larger.
+      quantisationTable: 3,
+      optimiseCoding: true,
     })
     .toBuffer()
   return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
