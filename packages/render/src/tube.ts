@@ -156,8 +156,11 @@ export interface TubeField {
   ny: Float32Array
 }
 
-/** Rasterises the tube with `reach` px of the outside around it; `scale` shrinks canvas px. */
-export function tubeField(tube: Tube, size: PixelSize, reach: number, scale = 1): TubeField {
+/**
+ * Rasterises the tube with `reach` px of the outside around it; `scale` shrinks canvas px. Depths are
+ * worked out up to `known` px outside the tube, and further out they are just very low.
+ */
+export function tubeField(tube: Tube, size: PixelSize, reach: number, scale = 1, known = reach): TubeField {
   const x0 = Math.max(0, Math.floor((tube.box.x - reach) * scale))
   const y0 = Math.max(0, Math.floor((tube.box.y - reach) * scale))
   const x1 = Math.min(Math.ceil(size.width * scale), Math.ceil((tube.box.x + tube.box.w + reach) * scale))
@@ -167,35 +170,73 @@ export function tubeField(tube: Tube, size: PixelSize, reach: number, scale = 1)
   const depth = new Float32Array(w * h).fill(-1e6)
   const nx = new Float32Array(w * h)
   const ny = new Float32Array(w * h)
-  const span = (lo: number, hi: number, o: number, n: number): [number, number] => [
-    Math.max(0, Math.floor(lo * scale - o)),
-    Math.min(n - 1, Math.ceil(hi * scale - o)),
-  ]
-  const draw = (a: Point, b: Point, half: number, cutA: boolean, cutB: boolean) => {
-    const m = half + reach
-    const [xa, xb] = span(Math.min(a[0], b[0]) - m, Math.max(a[0], b[0]) + m, x0, w)
-    const [ya, yb] = span(Math.min(a[1], b[1]) - m, Math.max(a[1], b[1]) + m, y0, h)
+  const first = (lo: number, o: number) => Math.max(0, Math.floor(lo * scale - o))
+  const last = (hi: number, o: number, n: number) => Math.min(n - 1, Math.ceil(hi * scale - o))
+
+  /** A piece with round ends. */
+  const round = (a: Point, b: Point, half: number) => {
+    const m = half + known
+    const [ax, ay] = a
+    const [left, right] = [Math.min(ax, b[0]), Math.max(ax, b[0])]
+    const [top, bottom] = [Math.min(ay, b[1]), Math.max(ay, b[1])]
+    const len = Math.hypot(b[0] - ax, b[1] - ay)
+    const tx = len ? (b[0] - ax) / len : 1
+    const ty = len ? (b[1] - ay) / len : 0
+    const yb = last(bottom + m, y0, h)
+    for (let y = first(top - m, y0); y <= yb; y++) {
+      const cy = (y + y0 + 0.5) / scale
+      const py = cy - ay
+      // On this row the piece is at least `off` away, so it reaches only this far sideways.
+      const off = cy < top ? top - cy : cy > bottom ? cy - bottom : 0
+      if (off > m) continue
+      const side = Math.sqrt(m * m - off * off)
+      const xb = last(right + side, x0, w)
+      const row = y * w
+      for (let x = first(left - side, x0); x <= xb; x++) {
+        const px = (x + x0 + 0.5) / scale - ax
+        const along = px * tx + py * ty
+        const t = along < 0 ? 0 : along > len ? len : along
+        const ex = tx * t - px
+        const ey = ty * t - py
+        const r2 = ex * ex + ey * ey
+        // Most pixels are nearer to a piece drawn before; comparing squares spares them the root.
+        const near = half - depth[row + x]!
+        if (r2 >= near * near) continue
+        const r = Math.sqrt(r2)
+        depth[row + x] = half - r
+        nx[row + x] = r ? ex / r : 0
+        ny[row + x] = r ? ey / r : 0
+      }
+    }
+  }
+
+  /** A piece with a square end, which sits half a tube past the last point so corners of the box are filled. */
+  const cut = ({ a, b, cutA, cutB }: Segment, half: number) => {
+    const m = half + known
     const len = Math.hypot(b[0] - a[0], b[1] - a[1])
     const tx = len ? (b[0] - a[0]) / len : 1
     const ty = len ? (b[1] - a[1]) / len : 0
-    for (let y = ya; y <= yb; y++)
+    const xa = first(Math.min(a[0], b[0]) - m, x0)
+    const xb = last(Math.max(a[0], b[0]) + m, x0, w)
+    const yb = last(Math.max(a[1], b[1]) + m, y0, h)
+    for (let y = first(Math.min(a[1], b[1]) - m, y0); y <= yb; y++) {
+      const py = (y + y0 + 0.5) / scale - a[1]
       for (let x = xa; x <= xb; x++) {
         const px = (x + x0 + 0.5) / scale - a[0]
-        const py = (y + y0 + 0.5) / scale - a[1]
         const along = px * tx + py * ty
         const side = px * -ty + py * tx
         let dx: number
         let dy: number
         let d: number
-        // The square end sits half a tube past the last point, so corners of the box are filled.
         const overA = -along
         const overB = along - len
-        const over = cutA && overA > overB ? overA : cutB ? overB : -1
-        const s = cutA && overA > overB ? 1 : -1
+        const atA = cutA && overA > overB
+        const over = atA ? overA : cutB ? overB : -1
         if (over > 0) {
           const e = half - over
           const k = half - Math.abs(side)
-          if (e > 0 && k > 0 ? e < k : e < k) {
+          if (e < k) {
+            const s = atA ? 1 : -1
             d = e
             dx = tx * s
             dy = ty * s
@@ -204,12 +245,12 @@ export function tubeField(tube: Tube, size: PixelSize, reach: number, scale = 1)
             dx = ty * Math.sign(side)
             dy = -tx * Math.sign(side)
           }
-          if (e < 0 && k < 0) d = -Math.hypot(e, k)
+          if (e < 0 && k < 0) d = -Math.sqrt(e * e + k * k)
         } else {
-          const t = Math.max(0, Math.min(len, along))
+          const t = along < 0 ? 0 : along > len ? len : along
           const ex = tx * t - px
           const ey = ty * t - py
-          const r = Math.hypot(ex, ey)
+          const r = Math.sqrt(ex * ex + ey * ey)
           d = half - r
           dx = r ? ex / r : 0
           dy = r ? ey / r : 0
@@ -221,23 +262,42 @@ export function tubeField(tube: Tube, size: PixelSize, reach: number, scale = 1)
           ny[i] = dy
         }
       }
+    }
   }
-  for (const s of tube.segments) draw(s.a, s.b, tube.half, s.cutA, s.cutB)
-  for (const { at, r } of tube.dots) draw(at, at, r, false, false)
+
+  for (const s of tube.segments) s.cutA || s.cutB ? cut(s, tube.half) : round(s.a, s.b, tube.half)
+  for (const { at, r } of tube.dots) round(at, at, r)
   return { box: { x: x0, y: y0, w, h }, depth, nx, ny }
 }
 
-/** Solid coverage of the tube on the full canvas at `scale`, one byte per pixel. */
-export function tubeInk(tube: Tube, size: PixelSize, scale = 1): { ink: Uint8Array; w: number; h: number } {
-  const f = tubeField(tube, size, 1 / scale, scale)
+/** Solid coverage of tubes on the full canvas at `scale`, one byte per pixel, and the part of it they lie in. */
+export interface Ink {
+  ink: Uint8Array
+  w: number
+  h: number
+  box: Rect
+}
+
+/** The fields must share one box. */
+export function inkOf(fields: TubeField[], size: PixelSize, scale = 1): Ink {
   const w = Math.ceil(size.width * scale)
   const h = Math.ceil(size.height * scale)
   const ink = new Uint8Array(w * h)
-  for (let y = 0; y < f.box.h; y++)
-    for (let x = 0; x < f.box.w; x++)
-      ink[(y + f.box.y) * w + x + f.box.x] = Math.round(255 * Math.max(0, Math.min(1, f.depth[y * f.box.w + x]! * scale + 0.5)))
-  return { ink, w, h }
+  const { box } = fields[0]!
+  for (const { depth } of fields)
+    for (let y = 0; y < box.h; y++) {
+      const o = (y + box.y) * w + box.x
+      for (let x = 0; x < box.w; x++) {
+        const d = depth[y * box.w + x]! * scale + 0.5
+        if (d <= 0) continue
+        const v = d >= 1 ? 255 : Math.round(255 * d)
+        if (v > ink[o + x]!) ink[o + x] = v
+      }
+    }
+  return { ink, w, h, box }
 }
+
+export const tubeInk = (tube: Tube, size: PixelSize, scale = 1): Ink => inkOf([tubeField(tube, size, 1 / scale, scale)], size, scale)
 
 /**
  * Tallest clock the photo leaves room for: digits grow away from their edge until the subject would hide too much of

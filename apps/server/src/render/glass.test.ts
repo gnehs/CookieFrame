@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { clarityOf, type GlassClock } from '@cookieframe/themes'
-import { renderGlass } from '@cookieframe/render/glass'
+import { glassField, renderGlass } from '@cookieframe/render/glass'
 import { buildTube, fitHeight, tubeInk } from '@cookieframe/render/tube'
 
 const size = { width: 900, height: 600 }
@@ -29,7 +29,7 @@ const middle = Math.round(zero.x + tube.half)
 const row = Math.round(zero.y + 150)
 
 function render(backdrop: Uint8Array, inFront: Uint8Array | null = null, glassClarity = 0.5) {
-  const g = renderGlass({ backdrop, tube, tint: [255, 255, 255], size, inFront, emphasis: 'none', clarity: clarityOf({ glassClarity }) })
+  const g = renderGlass({ backdrop, tube, field: glassField(tube, size), tint: [255, 255, 255], size, inFront, emphasis: 'none', clarity: clarityOf({ glassClarity }) })
   return (x: number, y: number) => {
     const o = ((y - g.box.y) * g.box.w + x - g.box.x) * 4
     return [...g.image.data.subarray(o, o + 4)] as [number, number, number, number]

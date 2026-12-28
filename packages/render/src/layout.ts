@@ -15,9 +15,10 @@ import { CROP_ZOOMS, LAYOUT_WEIGHTS as LW, MAX_UPSCALE, MIN_CROP_KEEP, POP_OUT_M
 import { canvasToSource, designSize, growUp, hasRoomForPair, intersectArea, pairTarget, placementFor, roomAbove, sourceToCanvas, type Placement } from './geometry'
 import { buildTube, fitHeight, tubeInk } from './tube'
 import { bubbleInk, buildBubble } from './bubble'
-import { alphaOf, checkOcclusion, type Segment } from './occlusion'
+import { inkShape, judgeOcclusion, planeAlpha, subjectShare, type InkShape } from './occlusion'
 import { themeProps } from './props'
-import { renderRgba, toLayer } from './layer'
+import { layerKey, renderRgba, toLayer } from './layer'
+import { Lru } from './lru'
 
 export interface LayoutInput {
   size: PixelSize
@@ -40,7 +41,6 @@ interface MatteProbe {
   height: number
 }
 
-const matteProbe = (matte: Uint8Array): Promise<MatteProbe> => platform.matteProbe(matte, MATTE_PROBE_LONG_SIDE)
 
 /** Matte resampled for crop scoring: integral images of subject mass, whole and head band only. */
 interface Subject {
@@ -52,6 +52,23 @@ interface Subject {
   total: number
   headTotal: number
   box: NormRect
+}
+
+interface Probed {
+  probe: MatteProbe
+  subject: Subject | null
+}
+
+const probed = new WeakMap<Uint8Array, Promise<Probed>>()
+
+function probeOf(matte: Uint8Array): Promise<Probed> {
+  let hit = probed.get(matte)
+  if (!hit) {
+    hit = platform.matteProbe(matte, MATTE_PROBE_LONG_SIDE).then((probe) => ({ probe, subject: subjectOf(probe) }))
+    hit.catch(() => probed.delete(matte))
+    probed.set(matte, hit)
+  }
+  return hit
 }
 
 function subjectOf(m: MatteProbe): Subject | null {
@@ -241,33 +258,35 @@ function gridMatte(probe: MatteProbe, placement: Placement, rect: Rect, design: 
   const gh = Math.ceil(design.height / GRID)
   const out = new Uint8Array(gw * gh)
   const { src, dst } = placement
+  /** Probe column under each grid column, or -1 beside the photo. */
+  const columns = Int32Array.from({ length: gw }, (_, gx) => {
+    const x = gx * GRID + GRID / 2 - rect.x - dst.x
+    return x < 0 || x >= dst.w ? -1 : Math.min(probe.width - 1, Math.floor((src.x + (x / dst.w) * src.w) * probe.width))
+  })
   for (let gy = 0; gy < gh; gy++) {
     const y = gy * GRID + GRID / 2 - rect.y - dst.y
     if (y < 0 || y >= dst.h) continue
     const v = src.y + (y / dst.h) * src.h
-    const py = Math.min(probe.height - 1, Math.floor(v * probe.height))
-    for (let gx = 0; gx < gw; gx++) {
-      const x = gx * GRID + GRID / 2 - rect.x - dst.x
-      if (x < 0 || x >= dst.w) continue
-      const u = src.x + (x / dst.w) * src.w
-      const px = Math.min(probe.width - 1, Math.floor(u * probe.width))
-      out[gy * gw + gx] = probe.data[py * probe.width + px]!
-    }
+    const row = Math.min(probe.height - 1, Math.floor(v * probe.height)) * probe.width
+    for (let gx = 0; gx < gw; gx++) if (columns[gx]! >= 0) out[gy * gw + gx] = probe.data[row + columns[gx]!]!
   }
   return out
 }
 
-function gridInk(alpha: Uint8Array, design: PixelSize): Grid {
+/** Shape on the scoring grid, and the box on the canvas, of text rendered to RGBA. */
+function textInk(rgba: Uint8Array, design: PixelSize): FaceInk {
   const gw = Math.ceil(design.width / GRID)
   const gh = Math.ceil(design.height / GRID)
-  const out = new Uint8Array(gw * gh)
-  for (let y = 0; y < design.height; y++)
+  const grid = new Uint8Array(gw * gh)
+  for (let y = 0; y < design.height; y++) {
+    const row = Math.floor(y / GRID) * gw
     for (let x = 0; x < design.width; x++) {
-      const a = alpha[y * design.width + x]!
-      const g = Math.floor(y / GRID) * gw + Math.floor(x / GRID)
-      if (a > out[g]!) out[g] = a
+      const a = rgba[(y * design.width + x) * 4 + 3]!
+      const g = row + ((x / GRID) | 0)
+      if (a > grid[g]!) grid[g] = a
     }
-  return { ink: out, gw, gh }
+  }
+  return { shape: inkShape(planeAlpha(grid), gw, gh), box: inkBox(rgba, design) }
 }
 
 function unionRect(a: Rect | null, b: Rect | null): Rect | null {
@@ -277,11 +296,11 @@ function unionRect(a: Rect | null, b: Rect | null): Rect | null {
   return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }
 }
 
-function inkBox(alpha: Uint8Array, design: PixelSize): Rect | null {
+function inkBox(rgba: Uint8Array, design: PixelSize): Rect | null {
   let x0 = design.width, y0 = design.height, x1 = -1, y1 = -1
   for (let y = 0; y < design.height; y += 2)
     for (let x = 0; x < design.width; x += 2)
-      if (alpha[y * design.width + x]! >= 128) {
+      if (rgba[(y * design.width + x) * 4 + 3]! >= 128) {
         if (x < x0) x0 = x
         if (x > x1) x1 = x
         if (y < y0) y0 = y
@@ -308,17 +327,24 @@ const SAMPLE_TIMES: [number, number][] = [
   [16, 37],
 ]
 
-interface Grid {
-  ink: Uint8Array
-  gw: number
-  gh: number
-  glyphs?: Segment[]
+/** One clock face: its ink on the scoring grid, and its box in canvas px. */
+interface FaceInk {
+  shape: InkShape
+  box: Rect | null
 }
 
 interface ClockInk {
-  grids: Grid[]
+  faces: FaceInk[]
   box: Rect | null
 }
+
+const clockInk = (faces: FaceInk[]): ClockInk => ({ faces, box: faces.reduce<Rect | null>((box, f) => unionRect(box, f.box), null) })
+
+/**
+ * Clock faces depend on the device's settings and not on the photo, so from the second photo on they are
+ * all here. Glass digits come in as many heights as subjects leave room for.
+ */
+const faceInks = new Lru<FaceInk | Promise<FaceInk>>(() => 600)
 
 /** Stands for "there is a photo" where themes only ask whether one exists. */
 const NO_PIXELS = { width: 0, height: 0, data: new Uint8Array(0) }
@@ -339,7 +365,7 @@ async function pairedHalf(photo: PreparedPhoto, rect: Rect): Promise<PairedHalf 
   return {
     assetId: photo.meta.assetId,
     placement: { src: crop, dst: { x: rect.w - half.w, y: 0, w: half.w, h: half.h } },
-    probe: photo.matte ? await matteProbe(photo.matte) : null,
+    probe: photo.matte ? (await probeOf(photo.matte)).probe : null,
     faces: photo.meta.faces.map((f) => f.box),
   }
 }
@@ -358,8 +384,7 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
   if (!rect) return fallback
 
   const source = await platform.sizeOf(input.photo.source)
-  const matte = input.photo.matte ? await matteProbe(input.photo.matte) : null
-  const subject = matte && subjectOf(matte)
+  const { probe: matte, subject } = input.photo.matte ? await probeOf(input.photo.matte) : { probe: null, subject: null }
   const focus = focusOf(input.photo.meta, subject)
   const rise = theme.popOut?.(input.options)
   const popped = rise && subject ? popOutCrop(source, rect, rise, subject, focus) : null
@@ -404,42 +429,51 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
 
   const bubble = theme.bubbleClock != null
 
-  // Solid clock ink does not depend on the crop: render each anchor and sample time once.
+  // Solid clock ink does not depend on the crop: one per anchor and sample time.
   const inks = new Map<ClockAnchor, ClockInk>()
   if (!glass && (theme.clockAnchors.length || probe || secondProbe)) {
     for (const anchor of anchors) {
-      const grids: Grid[] = []
-      let box: Rect | null = null
+      const faces: FaceInk[] = []
       for (const time of SAMPLE_TIMES) {
-        const spec = theme.bubbleClock?.(propsAt(time, anchor))
+        const props = propsAt(time, anchor)
+        const spec = theme.bubbleClock?.(props)
         if (spec) {
-          const b = buildBubble(spec)
-          const g = bubbleInk(b, design, 1 / GRID)
-          grids.push({ ink: g.ink, gw: g.w, gh: g.h, glyphs: g.glyphs })
-          box = unionRect(box, b.box)
+          const key = JSON.stringify(['bubble', design, spec])
+          faces.push(
+            await faceInks.get(key, () => {
+              const b = buildBubble(spec)
+              const { ink, w, h, glyphs, box } = bubbleInk(b, design, 1 / GRID)
+              return { shape: inkShape(planeAlpha(ink), w, h, glyphs, box), box: b.box }
+            }),
+          )
           continue
         }
-        const layer = await toLayer(theme.behind(propsAt(time, anchor)))
+        const layer = await toLayer(theme.behind(props))
         if (!layer) break
-        const alpha = alphaOf(await renderRgba(layer, design))
-        grids.push(gridInk(alpha, design))
-        box = unionRect(box, inkBox(alpha, design))
+        faces.push(await faceInks.get(layerKey(layer, design), async () => textInk(await renderRgba(layer, design), design)))
       }
-      if (grids.length) inks.set(anchor, { grids, box })
+      if (faces.length) inks.set(anchor, clockInk(faces))
     }
   }
+  const glassClocks = new Map(glass ? anchors.map((anchor) => [anchor, SAMPLE_TIMES.map((time) => theme.glassClock!({ ...propsAt(time, anchor), photo: NO_PIXELS })!)]) : [])
   /** Glass digits are as tall as the subject allows, so their ink differs per crop. */
   const glassInk = (anchor: ClockAnchor, matte: Uint8Array | null): ClockInk => {
     const [w, h] = [Math.ceil(design.width / GRID), Math.ceil(design.height / GRID)]
-    let box: Rect | null = null
-    const grids = SAMPLE_TIMES.map((time) => {
-      const clock = theme.glassClock!({ ...propsAt(time, anchor), photo: NO_PIXELS })!
-      const tube = buildTube(clock, fitHeight(clock, matte && { data: matte, w, h, scale: 1 / GRID }))
-      box = unionRect(box, tube.box)
-      const g = tubeInk(tube, design, 1 / GRID)
-      return { ink: g.ink, gw: g.w, gh: g.h }
-    })
-    return { grids, box }
+    const clocks = glassClocks.get(anchor)!
+    // Digits do not change the height, but a 12-hour clock has times with one digit less.
+    const heights = new Map<number, number>()
+    for (const c of clocks) if (!heights.has(c.text.length)) heights.set(c.text.length, fitHeight(c, matte && { data: matte, w, h, scale: 1 / GRID }))
+    return clockInk(
+      clocks.map((clock) => {
+        const height = heights.get(clock.text.length)!
+        const key = JSON.stringify(['glass', design, clock, height])
+        return faceInks.get(key, () => {
+          const tube = buildTube(clock, height)
+          const { ink, box } = tubeInk(tube, design, 1 / GRID)
+          return { shape: inkShape(planeAlpha(ink), w, h, undefined, box), box: tube.box }
+        }) as FaceInk
+      }),
+    )
   }
 
   let best = { score: -Infinity, layout: fallback }
@@ -449,6 +483,7 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
     const base = LW.focus * focus + LW.kept * kept
     const faces = [...input.photo.meta.faces.map((f) => sourceToCanvas(f.box, placement, rect)), ...secondFaces]
     const matteGrid = union(probe && gridMatte(probe, placement, rect, design), secondGrid)
+    const share = matteGrid ? subjectShare(matteGrid) : 0
     for (const anchor of anchors) {
       const ink = glass ? glassInk(anchor, matteGrid) : inks.get(anchor)
       let score = base + (glass && anchor === 'top-center' ? LW.glassCentred : 0)
@@ -456,12 +491,12 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
       let subjectCovered = 0
       if (ink && matteGrid) {
         let sweet = 0
-        for (const g of ink.grids) {
-          const v = checkOcclusion(g.ink, matteGrid, g.gw, g.gh, glass || bubble || beside ? 0 : undefined, g.glyphs)
-          subjectCovered += v.stats.overall / ink.grids.length
+        for (const { shape } of ink.faces) {
+          const v = judgeOcclusion(shape, matteGrid, share, glass || bubble || beside ? 0 : undefined)
+          subjectCovered += v.stats.overall / ink.faces.length
           if (!v.ok) continue
-          passRate += 1 / ink.grids.length
-          sweet += (1 - Math.min(1, Math.abs(v.stats.overall - LW.sweetSpot) / LW.sweetSpot)) / ink.grids.length
+          passRate += 1 / ink.faces.length
+          sweet += (1 - Math.min(1, Math.abs(v.stats.overall - LW.sweetSpot) / LW.sweetSpot)) / ink.faces.length
         }
         if (!beside) score += bubble ? -LW.subjectUnderBubble * subjectCovered : LW.occlusionPass * passRate + LW.occlusionSweetSpot * sweet
       }
@@ -484,7 +519,7 @@ export async function computeLayout(input: LayoutInput): Promise<Layout> {
 /** Best crop by focus alone (no clock), e.g. for the second photo of a pair. Null = show whole. */
 export async function chooseCrop(photo: PreparedPhoto, target: Pick<Rect, 'w' | 'h'>): Promise<NormRect | null> {
   const source = await platform.sizeOf(photo.source)
-  const subject = photo.matte ? subjectOf(await matteProbe(photo.matte)) : null
+  const subject = photo.matte ? (await probeOf(photo.matte)).subject : null
   let best: { s: number; crop: NormRect | null } = { s: -Infinity, crop: null }
   for (const { crop, focus } of viableCrops(source, target, focusOf(photo.meta, subject))) {
     const s = LW.focus * focus + LW.kept * (crop ? crop.w * crop.h : 1)

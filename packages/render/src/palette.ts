@@ -27,7 +27,16 @@ interface Hue {
   share: number
 }
 
-/** The photo's main hues. Dull pixels say little about its colour, so they hardly count. */
+const known = new WeakMap<Uint8Array, Hue[]>()
+
+/** The photo's main hues, worked out once per picture. */
+function huesOf(pixels: Uint8Array, size: PixelSize): Hue[] {
+  let hit = known.get(pixels)
+  if (!hit) known.set(pixels, (hit = hues(pixels, size)))
+  return hit
+}
+
+/** Dull pixels say little about its colour, so they hardly count. */
 function hues(pixels: Uint8Array, size: PixelSize): Hue[] {
   const bins = Array.from({ length: BINS }, () => ({ weight: 0, a: 0, b: 0, c: 0 }))
   let total = 0
@@ -74,6 +83,7 @@ function behind(pixels: Uint8Array, size: PixelSize, r: Rect) {
  * Colours for a clock standing in `region` of the picture: a hue the photo has plenty of, but not the
  * one right behind the clock, at a lightness that stands out there. A `color` fixes the hue. Glass lets
  * the photo through, so its tones are lighter and it needs a hue further from what is behind.
+ * `pixels` must not change afterwards.
  */
 export function tonesFor(pixels: Uint8Array, size: PixelSize, region: Rect, color: string, glass = false): Tones {
   const under = behind(pixels, size, region)
@@ -86,7 +96,7 @@ export function tonesFor(pixels: Uint8Array, size: PixelSize, region: Rect, colo
   } else {
     const clash = Math.min(1, under.chroma / 0.08)
     let best = -Infinity
-    for (const h of hues(pixels, size)) {
+    for (const h of huesOf(pixels, size)) {
       const score = Math.sqrt(h.share) + (glass ? K.glassContrast : K.contrast) * clash * (apart(h.hue, under.hue) / Math.PI)
       if (score > best) (best = score), (pick = { hue: h.hue, chroma: Math.max(K.minChroma, Math.min(K.maxChroma, h.chroma * K.vivid)) })
     }

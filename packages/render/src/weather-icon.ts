@@ -3,6 +3,7 @@ import type { Clarity, Emphasis, Rect, RgbaImage, WeatherIcon, WeatherKind } fro
 import { blur } from './blur'
 import { WEATHER_ICON as K } from './constants'
 import { atClarity, cover, planesBehind, renderPanes } from './glass'
+import { Lru } from './lru'
 import type { TubeField } from './tube'
 
 /**
@@ -19,7 +20,8 @@ const line = (ax: number, ay: number, bx: number, by: number, r: number): Shape 
   const len2 = dx * dx + dy * dy
   return (x, y) => {
     const t = len2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0
-    return r - Math.hypot(x - ax - dx * t, y - ay - dy * t)
+    const [ex, ey] = [x - ax - dx * t, y - ay - dy * t]
+    return r - Math.sqrt(ex * ex + ey * ey)
   }
 }
 const disc = (x: number, y: number, r: number) => line(x, y, x, y, r)
@@ -117,7 +119,10 @@ function field(shape: Shape, at: Rect, box: Rect): TubeField {
       const i = y * w + x
       const px = (x + box.x + 0.5 - at.x) / unit
       const py = (y + box.y + 0.5 - at.y) / unit
-      depth[i] = shape(px, py) * unit
+      const d = shape(px, py) * unit
+      depth[i] = d
+      // Nothing outside the shape asks which way it lies.
+      if (d <= -0.5) continue
       const dx = shape(px + step, py) - shape(px - step, py)
       const dy = shape(px, py + step) - shape(px, py - step)
       const len = Math.hypot(dx, dy)
@@ -128,6 +133,17 @@ function field(shape: Shape, at: Rect, box: Rect): TubeField {
     }
   return { box, depth, nx, ny }
 }
+
+interface PartField {
+  material: Material
+  field: TubeField
+}
+
+/** The same symbol stands in the same place for hours, and its shape is most of the work. */
+const shapes = new Lru<PartField[]>(() => 8)
+
+const fieldsOf = ({ rect, kind }: WeatherIcon, box: Rect) =>
+  shapes.get(JSON.stringify([kind, rect, box]), () => SYMBOLS[kind].map(([material, shape]) => ({ material, field: field(shape, rect, box) })))
 
 interface Drawing {
   icon: WeatherIcon
@@ -144,14 +160,14 @@ function boxOf({ icon: { rect }, size }: Drawing): Rect {
 
 /** Draws the symbol in glass over `backdrop`, the opaque RGBA of the whole canvas. */
 export function renderGlassIcon(o: Drawing & { backdrop: Uint8Array; clarity: Clarity }): { image: RgbaImage; box: Rect } {
-  const { rect, kind } = o.icon
+  const { rect } = o.icon
   const box = boxOf(o)
   return renderPanes({
     seen: planesBehind(o.backdrop, null, o.size, box, 0),
-    panes: SYMBOLS[kind].map(([material, shape]) => {
+    panes: fieldsOf(o.icon, box).map(({ material, field }) => {
       const m = K.materials[material]
       const thick = m.thick * rect.h
-      return { field: field(shape, rect, box), tint: [...m.tint], thick, ...atClarity(m.glass, o.clarity, thick, m.frost * rect.h) }
+      return { field, tint: [...m.tint], thick, ...atClarity(m.glass, o.clarity, thick, m.frost * rect.h) }
     }),
     line: Math.max(1, rect.h * K.outlineWidth),
     between: K.between,
@@ -162,15 +178,15 @@ export function renderGlassIcon(o: Drawing & { backdrop: Uint8Array; clarity: Cl
 
 /** Draws the same symbol in flat colours, with the soft shadow that text has. */
 export function renderFlatIcon(o: Drawing): { image: RgbaImage; box: Rect } {
-  const { rect, kind } = o.icon
+  const { rect } = o.icon
   const box = boxOf(o)
   const n = box.w * box.h
   const solid = new Float32Array(n)
   // Premultiplied, so soft edges of one part over another mix without a dark seam.
   const colour = [0, 1, 2].map(() => new Float32Array(n))
-  for (const [material, shape] of SYMBOLS[kind]) {
+  for (const { material, field } of fieldsOf(o.icon, box)) {
     const { flat } = K.materials[material]
-    const { depth } = field(shape, rect, box)
+    const { depth } = field
     for (let i = 0; i < n; i++) {
       const a = cover(depth[i]!)
       for (let c = 0; c < 3; c++) colour[c]![i] = colour[c]![i]! * (1 - a) + flat[c]! * a

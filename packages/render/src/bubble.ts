@@ -1,10 +1,11 @@
 import type { PixelSize } from '@cookieframe/shared'
 import type { Clarity, BubbleClock, Emphasis, Rect, RgbaImage } from '@cookieframe/themes'
-import { blur } from './blur'
+import { blur, blurWithin } from './blur'
 import { BUBBLE as B, BUBBLE_GLASS as G } from './constants'
-import { atClarity, cover, planesBehind, renderPanes, type Pane } from './glass'
+import { atClarity, cover, FAINT, insideOf, planesBehind, renderPanes, type Pane } from './glass'
+import type { Segment } from './occlusion'
 import type { Tones } from './palette'
-import { tubeField, type Tube } from './tube'
+import { inkOf, tubeField, type Ink, type Tube, type TubeField } from './tube'
 
 /**
  * Fat round digits that lean into each other and light up where they overlap, with frosted dots for
@@ -168,74 +169,92 @@ export function buildBubble(clock: BubbleClock): Bubble {
   }
 }
 
+/** Digits on either layer and the dots, on one box with `reach` px around the clock. */
+export type BubbleFields = [TubeField, TubeField, TubeField]
+
+export const bubbleFields = (b: Bubble, size: PixelSize, reach: number, scale = 1, known = reach) =>
+  [...b.layers, b.dots].map((t) => tubeField(t, size, reach, scale, known)) as BubbleFields
+
+/** The shadow's reach around the clock, in px. */
+const shadowReach = (b: Bubble) => Math.ceil(b.box.h * B.shadowBlur * 3)
+
+/** Fields for the clock as drawn. Solid digits need no depth outside; glass needs it for the lines round each pane. */
+export function drawnFields(b: Bubble, size: PixelSize, glass: boolean): BubbleFields {
+  const line = Math.max(1, b.layers[0].half * 2 * G.outlineWidth)
+  const reach = shadowReach(b)
+  return bubbleFields(b, size, reach, 1, Math.min(reach, glass ? line * FAINT : 1))
+}
+
 /** Solid coverage of the whole clock on the canvas at `scale`, with its digits' columns. */
-export function bubbleInk(b: Bubble, size: PixelSize, scale = 1) {
-  const w = Math.ceil(size.width * scale)
-  const h = Math.ceil(size.height * scale)
-  const ink = new Uint8Array(w * h)
-  for (const t of [...b.layers, b.dots]) {
-    const f = tubeField(t, size, 1 / scale, scale)
-    for (let y = 0; y < f.box.h; y++)
-      for (let x = 0; x < f.box.w; x++) {
-        const o = (y + f.box.y) * w + x + f.box.x
-        ink[o] = Math.max(ink[o]!, Math.round(255 * cover(f.depth[y * f.box.w + x]!, scale)))
-      }
-  }
-  const glyphs = b.glyphs.map((g) => ({ x0: Math.max(0, Math.floor(g.x0 * scale)), x1: Math.min(w, Math.ceil(g.x1 * scale)) }))
-  return { ink, w, h, glyphs }
+export function bubbleInk(b: Bubble, size: PixelSize, scale = 1, fields = bubbleFields(b, size, 1 / scale, scale)): Ink & { glyphs: Segment[] } {
+  const ink = inkOf(fields, size, scale)
+  return { ...ink, glyphs: b.glyphs.map((g) => ({ x0: Math.max(0, Math.floor(g.x0 * scale)), x1: Math.min(ink.w, Math.ceil(g.x1 * scale)) })) }
 }
 
 export interface BubbleInput {
   /** Opaque RGBA of everything behind the clock, full canvas; the dots blur it. */
   backdrop: Uint8Array
   bubble: Bubble
+  fields: BubbleFields
   tones: Tones
   size: PixelSize
   emphasis: Emphasis
 }
 
-export function renderBubble({ backdrop, bubble, tones, size, emphasis }: BubbleInput): { image: RgbaImage; box: Rect } {
+export function renderBubble({ backdrop, bubble, fields: [a, b, dots], tones, size, emphasis }: BubbleInput): { image: RgbaImage; box: Rect } {
   const tall = bubble.box.h
-  const reach = Math.ceil(tall * B.shadowBlur * 3)
-  const [a, b, dots] = [...bubble.layers, bubble.dots].map((t) => tubeField(t, size, reach))
-  const { box } = a!
+  const { box } = a
   const { w, h } = box
   const n = w * h
+  const frosted = insideOf(dots)
 
   // Straight colour of digits over the photo, and how much of it is digit.
-  const under = [0, 1, 2].map(() => new Float32Array(n))
   const digit = new Float32Array(n)
-  const colour = [0, 1, 2].map(() => new Float32Array(n))
+  const solid = new Float32Array(n)
   for (let i = 0; i < n; i++) {
-    const s = ((((i / w) | 0) + box.y) * size.width + (i % w) + box.x) * 4
-    const ca = cover(a!.depth[i]!)
-    const cb = cover(b!.depth[i]!)
-    const both = ca * cb
-    const all = ca + cb - both
-    digit[i] = all
-    for (let c = 0; c < 3; c++) {
-      const v = all ? ((ca - both) * tones.first[c]! + (cb - both) * tones.second[c]! + both * tones.overlap[c]!) / all : 0
-      colour[c]![i] = v
-      under[c]![i] = backdrop[s + c]! * (1 - all) + v * all
-    }
+    const ca = cover(a.depth[i]!)
+    const cb = cover(b.depth[i]!)
+    digit[i] = ca + cb - ca * cb
+    solid[i] = Math.max(digit[i]!, cover(dots.depth[i]!))
   }
-  const soft = under.map((p) => blur(p, w, h, tall * B.frost))
-  const solid = digit.map((d, i) => Math.max(d, cover(dots!.depth[i]!)))
   const shade = blur(solid, w, h, tall * B.shadowBlur)
 
   const data = new Uint8Array(n * 4)
+  const strength = B.shadow[emphasis]
   for (let i = 0; i < n; i++) {
-    const dot = cover(dots!.depth[i]!)
-    const on = solid[i]!
-    const dark = shade[i]! * B.shadow[emphasis]
-    const alpha = on + dark * (1 - on)
-    if (alpha <= 0) continue
-    for (let c = 0; c < 3; c++) {
-      const frosted = soft[c]![i]! + (255 - soft[c]![i]!) * B.milk
-      const v = colour[c]![i]! * (1 - dot) + frosted * dot
-      data[i * 4 + c] = Math.round((v * on) / alpha)
+    const alpha = solid[i]! + shade[i]! * strength * (1 - solid[i]!)
+    if (alpha > 0) data[i * 4 + 3] = Math.round(alpha * 255)
+  }
+  for (let c = 0; c < 3; c++) {
+    const colour = new Float32Array(n)
+    const under = new Float32Array(n)
+    const [first, second, overlap] = [tones.first[c]!, tones.second[c]!, tones.overlap[c]!]
+    for (let y = 0; y < h; y++) {
+      const s = ((y + box.y) * size.width + box.x) * 4 + c
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x
+        const behind = backdrop[s + x * 4]!
+        if (digit[i] === 0) {
+          under[i] = behind
+          continue
+        }
+        const ca = cover(a.depth[i]!)
+        const cb = cover(b.depth[i]!)
+        const both = ca * cb
+        const all = ca + cb - both
+        const v = ((ca - both) * first + (cb - both) * second + both * overlap) / all
+        colour[i] = v
+        under[i] = behind * (1 - all) + v * all
+      }
     }
-    data[i * 4 + 3] = Math.round(alpha * 255)
+    const soft = blurWithin(under, w, h, tall * B.frost, frosted)
+    for (let i = 0; i < n; i++) {
+      const on = solid[i]!
+      if (on === 0) continue
+      const dot = cover(dots.depth[i]!)
+      const v = dot === 0 ? colour[i]! : colour[i]! * (1 - dot) + (soft[i]! + (255 - soft[i]!) * B.milk) * dot
+      data[i * 4 + c] = Math.round((v * on) / (on + shade[i]! * strength * (1 - on)))
+    }
   }
   return { image: { width: w, height: h, data }, box }
 }
@@ -244,16 +263,15 @@ export function renderBubble({ backdrop, bubble, tones, size, emphasis }: Bubble
  * The same clock in coloured glass. Each layer is a pane over the one before it, so where digits
  * overlap the front one bends the edge of the digit behind.
  */
-export function renderBubbleGlass({ backdrop, bubble, tones, size, emphasis, inFront, clarity }: BubbleInput & { inFront: Uint8Array | null; clarity: Clarity }): { image: RgbaImage; box: Rect } {
+export function renderBubbleGlass({ backdrop, bubble, fields, tones, size, emphasis, inFront, clarity }: BubbleInput & { inFront: Uint8Array | null; clarity: Clarity }): { image: RgbaImage; box: Rect } {
   const tall = bubble.box.h
   const thick = bubble.layers[0].half * 2
-  const reach = Math.ceil(tall * B.shadowBlur * 3)
   const kind = tones.clear ? G.clear : G.digits
   const dot = bubble.dots.half * 2
-  const digits = bubble.layers.map((t, k): Pane => ({ field: tubeField(t, size, reach), tint: k === 0 ? tones.first : tones.second, thick, ...atClarity(kind, clarity, thick) }))
-  const dots: Pane = { field: tubeField(bubble.dots, size, reach), tint: [255, 255, 255], thick: dot, ...atClarity(G.dots, clarity, dot, tall * B.frost) }
+  const digits = [tones.first, tones.second].map((tint, k): Pane => ({ field: fields[k]!, tint, thick, ...atClarity(kind, clarity, thick) }))
+  const dots: Pane = { field: fields[2], tint: [255, 255, 255], thick: dot, ...atClarity(G.dots, clarity, dot, tall * B.frost) }
   return renderPanes({
-    seen: planesBehind(backdrop, inFront, size, digits[0]!.field.box, thick),
+    seen: planesBehind(backdrop, inFront, size, fields[0].box, thick),
     panes: [...digits, dots],
     line: Math.max(1, thick * G.outlineWidth),
     between: G.outline,

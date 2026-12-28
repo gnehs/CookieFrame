@@ -2,19 +2,20 @@ import { platform } from '#platform'
 import { container, image } from 'takumi-js/helpers'
 import type { Layout, NormRect, PixelSize, RenderRequest } from '@cookieframe/shared'
 import { approvalScreen, clarityOf, identifyOverlay, infoOverlay, NOTIFICATION_TEXT, notificationCard, notificationRadius, themes, type Rect, type RgbaImage, type Theme, type ThemeProps } from '@cookieframe/themes'
-import { bubbleInk, buildBubble, renderBubble, renderBubbleGlass } from './bubble'
+import { bubbleInk, buildBubble, drawnFields, renderBubble, renderBubbleGlass } from './bubble'
 import { calibrate } from './calibrate'
 import { renderCard } from './card'
 import { designSize, growUp, pairTarget, roomAbove } from './geometry'
-import { renderGlass } from './glass'
+import { glassField, renderGlass } from './glass'
 import { chooseCrop, computeLayout } from './layout'
-import { alphaOf, checkOcclusion, type OcclusionStats, type Segment } from './occlusion'
+import { inkShape, judgeOcclusion, planeAlpha, rgbaAlpha, subjectShare, type OcclusionStats, type Segment } from './occlusion'
 import { buildPhotoCanvas, type PhotoCanvas } from './photo'
 import { themeProps } from './props'
-import { heightsOf, renderRgba, toLayer, type Layer } from './layer'
+import { heightsOf, layerKey, renderKept, renderRgba, toLayer, type Layer } from './layer'
+import { Lru } from './lru'
 import { tonesFor } from './palette'
 import { measureEmphasis } from './tone'
-import { buildTube, fitHeight, tubeInk } from './tube'
+import { buildTube, fitHeight, inkOf, type Ink } from './tube'
 import { renderFlatIcon, renderGlassIcon } from './weather-icon'
 
 export { computeLayout, type LayoutInput } from './layout'
@@ -27,12 +28,14 @@ interface PreparedCanvas extends PhotoCanvas {
   box: Rect
   /** Matte placed on the full design canvas, for the per-minute occlusion check. */
   designMatte: Uint8Array | null
+  /** Share of the canvas the subject takes. */
+  subjectShare: number
   popOut: ThemeProps['popOut']
 }
 
 /** Text-layer alpha above which the cut-out is drawn over it. */
 const INK_MASK_MIN = 2
-const canvasCache = new Map<string, Promise<PreparedCanvas>>()
+const canvases = new Lru<Promise<PreparedCanvas>>(() => platform.canvasCacheSize)
 
 /** The second photo, when this layout shows it. */
 function pairedPhoto(req: RenderRequest, layout: Layout | null) {
@@ -59,6 +62,7 @@ async function poppedCanvas(req: RenderRequest, crop: NormRect, rect: Rect): Pro
     subject: null,
     box: rect,
     designMatte: null,
+    subjectShare: 0,
     popOut: { photo: { width: rect.w, height: rise, data: subject!.data.slice(0, split) }, rect: { x: rect.x, y: rect.y - rise, w: rect.w, h: rise } },
   }
 }
@@ -79,13 +83,7 @@ function preparedCanvas(req: RenderRequest, theme: Theme, layout: Layout, rect: 
     wantMatte,
     popOut,
   ])
-  let hit = canvasCache.get(key)
-  if (hit) {
-    canvasCache.delete(key)
-    canvasCache.set(key, hit)
-    return hit
-  }
-  hit = (async () => {
+  return canvases.get(key, async () => {
     if (popOut) return poppedCanvas(req, layout.crop!, rect)
     const canvas = await buildPhotoCanvas({
       photo: req.photo!,
@@ -106,21 +104,15 @@ function preparedCanvas(req: RenderRequest, theme: Theme, layout: Layout, rect: 
     let designMatte: Uint8Array | null = null
     if (canvas.matte) {
       designMatte = new Uint8Array(design.width * design.height)
-      for (let y = 0; y < box.h; y++) {
-        const dy = box.y + y
-        if (dy < 0 || dy >= design.height) continue
-        for (let x = 0; x < box.w; x++) {
-          const dx = box.x + x
-          if (dx >= 0 && dx < design.width) designMatte[dy * design.width + dx] = canvas.matte[y * box.w + x]!
-        }
+      const x0 = Math.max(0, box.x)
+      const x1 = Math.min(design.width, box.x + box.w)
+      for (let y = Math.max(0, box.y); y < Math.min(design.height, box.y + box.h); y++) {
+        const row = (y - box.y) * box.w - box.x
+        designMatte.set(canvas.matte.subarray(row + x0, row + x1), y * design.width + x0)
       }
     }
-    return { ...canvas, box, designMatte, popOut: null }
-  })()
-  hit.catch(() => canvasCache.delete(key))
-  canvasCache.set(key, hit)
-  while (canvasCache.size > platform.canvasCacheSize) canvasCache.delete(canvasCache.keys().next().value!)
-  return hit
+    return { ...canvas, box, designMatte, subjectShare: designMatte ? subjectShare(designMatte) : 0, popOut: null }
+  })
 }
 
 function fill(node: Layer['node'], size: PixelSize) {
@@ -130,39 +122,66 @@ function fill(node: Layer['node'], size: PixelSize) {
   })
 }
 
+/** Something drawn in front of which the subject may stand: its pixels, and where on the canvas they are. */
+interface Placed {
+  image: RgbaImage
+  box: Rect
+}
+
+/** The part of `p` that has pixels with more than `INK_MASK_MIN` alpha, in canvas px. */
+function inkedPart({ image: { data }, box }: Placed): Rect | null {
+  const { w, h } = box
+  const on = (x: number, y: number) => data[(y * w + x) * 4 + 3]! > INK_MASK_MIN
+  const rowOn = (y: number) => {
+    for (let x = 0; x < w; x++) if (on(x, y)) return true
+    return false
+  }
+  let y0 = 0
+  while (y0 < h && !rowOn(y0)) y0++
+  if (y0 === h) return null
+  let y1 = h - 1
+  while (!rowOn(y1)) y1--
+  let x0 = w
+  let x1 = -1
+  for (let y = y0; y <= y1; y++) {
+    for (let x = 0; x < x0; x++) if (on(x, y)) x0 = x
+    for (let x = w - 1; x > x1; x--) if (on(x, y)) x1 = x
+  }
+  return { x: box.x + x0, y: box.y + y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }
+}
+
 /**
- * The cut-out limited to where behind-text drew anything, shadow included. Elsewhere the photo
+ * The cut-out limited to where `covered` drew anything, shadow included. Elsewhere the photo
  * already shows the subject; stacking the cut-out there would apply its edge pixels twice and
  * leave a dark rim around hair. The mask is binary so glyph anti-aliasing cannot ghost through.
  */
-function maskedSubject(subject: RgbaImage, box: Rect, ink: Uint8Array, design: PixelSize): RgbaImage {
-  const data = new Uint8Array(subject.data)
-  for (let y = 0; y < box.h; y++) {
-    const dy = box.y + y
-    for (let x = 0; x < box.w; x++) {
-      const i = (y * box.w + x) * 4 + 3
-      const dx = box.x + x
-      const inside = dy >= 0 && dy < design.height && dx >= 0 && dx < design.width
-      if (!inside || ink[(dy * design.width + dx) * 4 + 3]! <= INK_MASK_MIN) data[i] = 0
-    }
+function maskedSubject(subject: RgbaImage, box: Rect, covered: Placed): Placed | null {
+  const inked = inkedPart(covered)
+  if (!inked) return null
+  const x = Math.max(box.x, inked.x)
+  const y = Math.max(box.y, inked.y)
+  const w = Math.min(box.x + box.w, inked.x + inked.w) - x
+  const h = Math.min(box.y + box.h, inked.y + inked.h) - y
+  if (w <= 0 || h <= 0) return null
+  const data = new Uint8Array(w * h * 4)
+  const over = covered.image.data
+  for (let r = 0; r < h; r++) {
+    const from = ((y + r - box.y) * box.w + x - box.x) * 4
+    const to = r * w * 4
+    data.set(subject.data.subarray(from, from + w * 4), to)
+    const mask = ((y + r - covered.box.y) * covered.box.w + x - covered.box.x) * 4 + 3
+    for (let i = 0; i < w * 4; i += 4) if (over[mask + i]! <= INK_MASK_MIN) data[to + i + 3] = 0
   }
-  return { width: subject.width, height: subject.height, data }
+  return { image: { width: w, height: h, data }, box: { x, y, w, h } }
 }
 
-/** One-colour RGBA from an alpha channel, for the contrast probe. */
-function solid(alpha: Uint8Array, rgb: [number, number, number]): Uint8Array {
-  const out = new Uint8Array(alpha.length * 4)
-  for (let i = 0; i < alpha.length; i++) if (alpha[i]) out.set([...rgb, alpha[i]!], i * 4)
-  return out
-}
-
-/** Alpha of a placed image united with `under`, as full-canvas RGBA for `maskedSubject`. */
-function onCanvas(img: RgbaImage, box: Rect, design: PixelSize, under: Uint8Array | null): Uint8Array {
-  const out = under ? new Uint8Array(under) : new Uint8Array(design.width * design.height * 4)
+/** Alpha of `drawn` united with `under`, which covers the canvas. */
+function onCanvas({ image, box }: Placed, under: Uint8Array, design: PixelSize): Uint8Array {
+  const out = new Uint8Array(under)
   for (let y = 0; y < box.h; y++)
     for (let x = 0; x < box.w; x++) {
       const o = ((y + box.y) * design.width + x + box.x) * 4 + 3
-      out[o] = Math.max(out[o]!, img.data[(y * box.w + x) * 4 + 3]!)
+      out[o] = Math.max(out[o]!, image.data[(y * box.w + x) * 4 + 3]!)
     }
   return out
 }
@@ -182,20 +201,17 @@ interface OcclusionOutcome {
   stats: OcclusionStats | null
 }
 
-function occlusion(
-  theme: Theme,
-  layout: Layout | null,
-  canvas: PreparedCanvas | null,
-  ink: Uint8Array | null,
-  design: PixelSize,
-  clock: DrawnClock | null,
-): OcclusionOutcome {
+function occlusion(theme: Theme, layout: Layout | null, canvas: PreparedCanvas | null, ink: DrawnClock | Uint8Array | null, design: PixelSize): OcclusionOutcome {
   const no = (reason: string): OcclusionOutcome => ({ reason, stats: null })
   if (!ink) return no('此主題沒有可遮擋的文字')
   if (!theme.needsMatte) return no('此主題不使用景深遮擋')
   if (!canvas?.designMatte || !canvas.subject) return no('沒有去背遮罩')
   if (!layout?.occlusionAllowed) return no('此版面的時鐘位置不適合遮擋')
-  const v = checkOcclusion(alphaOf(ink), canvas.designMatte, design.width, design.height, clock?.overallMin, clock?.glyphs)
+  const solid = ink instanceof Uint8Array
+  const shape = solid
+    ? inkShape(rgbaAlpha(ink), design.width, design.height)
+    : inkShape(planeAlpha(ink.ink), design.width, design.height, ink.glyphs, ink.box)
+  const v = judgeOcclusion(shape, canvas.designMatte, canvas.subjectShare, solid ? undefined : 0)
   if (v.stats.overall === 0 && v.ok) return { reason: '人物沒有碰到時鐘', stats: v.stats }
   return { reason: v.ok ? null : v.reason, stats: v.stats }
 }
@@ -203,12 +219,10 @@ function occlusion(
 const rgbOf = (hex: string) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)) as [number, number, number]
 
 /** A clock the pipeline draws itself, between the text behind the subject and the subject. */
-interface DrawnClock {
-  /** Its shape in its own colour, full canvas. */
-  ink: Uint8Array
-  overallMin?: number
+interface DrawnClock extends Ink {
+  rgb: [number, number, number]
   glyphs?: Segment[]
-  draw(o: { backdrop: Uint8Array; inFront: Uint8Array | null; emphasis: ThemeProps['emphasis']['behind'] }): { image: RgbaImage; box: Rect }
+  draw(o: { backdrop: Uint8Array; inFront: Uint8Array | null; emphasis: ThemeProps['emphasis']['behind'] }): Placed
 }
 
 function drawnClock(theme: Theme, props: ThemeProps, base: Uint8Array, matte: Uint8Array | null): DrawnClock | null {
@@ -218,15 +232,20 @@ function drawnClock(theme: Theme, props: ThemeProps, base: Uint8Array, matte: Ui
   if (glass) {
     const tint = rgbOf(glass.color)
     const tube = buildTube(glass, fitHeight(glass, matte && { data: matte, w: size.width, h: size.height, scale: 1 }))
-    return { ink: solid(tubeInk(tube, size).ink, tint), overallMin: 0, draw: (o) => renderGlass({ ...o, tube, tint, size, clarity }) }
+    const field = glassField(tube, size)
+    return { ...inkOf([field], size), rgb: tint, draw: (o) => renderGlass({ ...o, tube, field, tint, size, clarity }) }
   }
   const spec = theme.bubbleClock?.(props)
   if (!spec) return null
   const bubble = buildBubble(spec)
+  const fields = drawnFields(bubble, size, spec.glass)
   // Colours come from where the widest time would stand, so they hold from minute to minute.
   const tones = tonesFor(base, size, buildBubble({ ...spec, text: '00:00' }).box, spec.color, spec.glass)
-  const { ink, glyphs } = bubbleInk(bubble, size)
-  return { ink: solid(ink, tones.first), overallMin: 0, glyphs, draw: (o) => spec.glass ? renderBubbleGlass({ ...o, bubble, tones, size, clarity }) : renderBubble({ ...o, bubble, tones, size }) }
+  return {
+    ...bubbleInk(bubble, size, 1, fields),
+    rgb: tones.first,
+    draw: (o) => (spec.glass ? renderBubbleGlass({ ...o, bubble, fields, tones, size, clarity }) : renderBubble({ ...o, bubble, fields, tones, size })),
+  }
 }
 
 interface FramePlan {
@@ -239,6 +258,8 @@ interface FramePlan {
   /** Final theme props: emphasis measured, text order decided. */
   props: ThemeProps
   clock: DrawnClock | null
+  /** The text behind the subject as it was before anything was measured; null when `clock` takes its place. */
+  behind: { key: string; rgba: Uint8Array } | null
   occlusion: OcclusionOutcome
 }
 
@@ -275,19 +296,23 @@ async function planFrame(req: RenderRequest): Promise<FramePlan> {
     toLayer(theme.behind(probe)),
     toLayer(theme.front(probe)),
   ])
-  const base = baseLayer ? await renderRgba(baseLayer, design) : new Uint8Array(design.width * design.height * 4)
+  const base = baseLayer ? await renderKept(baseLayer, design) : new Uint8Array(design.width * design.height * 4)
   const clock = drawnClock(theme, probe, base, canvas?.designMatte ?? null)
   const [behindInk, frontInk] = await Promise.all([
-    clock ? clock.ink : behindLayer ? renderRgba(behindLayer, design) : null,
-    frontLayer ? renderRgba(frontLayer, design) : null,
+    !clock && behindLayer ? renderRgba(behindLayer, design) : null,
+    frontLayer ? renderKept(frontLayer, design) : null,
   ])
-  const verdict = occlusion(theme, layout, canvas, behindInk, design, clock)
+  const verdict = occlusion(theme, layout, canvas, clock ?? behindInk, design)
   const props: ThemeProps = {
     ...probe,
     textOnTop: verdict.reason !== null,
-    emphasis: { behind: measureEmphasis(base, behindInk), front: measureEmphasis(base, frontInk) },
+    emphasis: {
+      behind: measureEmphasis(base, clock ?? (behindInk && { rgba: behindInk }), design.width),
+      front: measureEmphasis(base, frontInk && { rgba: frontInk }, design.width),
+    },
   }
-  return { theme, design, layout, canvas, base, props, clock, occlusion: verdict }
+  const behind = behindInk && { key: layerKey(behindLayer!, design), rgba: behindInk }
+  return { theme, design, layout, canvas, base, props, clock, behind, occlusion: verdict }
 }
 
 export interface FrameInspection {
@@ -329,7 +354,7 @@ export async function composeFrame(req: RenderRequest): Promise<ComposedFrame> {
     const screen = await toLayer(approvalScreen(design, req.awaitingApproval))
     return { image: finish(req, design, await renderRgba(screen!, design)), layout: null, occlusionRejectReason: null }
   }
-  const { theme, design, layout, canvas, base, props, clock, occlusion: verdict } = await planFrame(req)
+  const { theme, design, layout, canvas, base, props, clock, behind: probed, occlusion: verdict } = await planFrame(req)
   const occluded = verdict.reason === null
   const notice = props.notification ? theme.notification?.(props) : undefined
   const [behind, front, card, info, identify] = await Promise.all([
@@ -346,8 +371,13 @@ export async function composeFrame(req: RenderRequest): Promise<ComposedFrame> {
       fill(image({ src, style: { position: 'absolute', left: box.x, top: box.y, width: box.w, height: box.h } }), design),
     )
   if (behind) children.push(fill(behind.node, design))
-  const ink = behind && occluded ? await renderRgba(behind, design) : null
-  let clockInk: Uint8Array | null = null
+  const whole: Rect = { x: 0, y: 0, w: design.width, h: design.height }
+  let covered: Placed | null = null
+  if (behind && occluded) {
+    // Unless the measurements changed how it looks, it has been drawn already.
+    const data = probed?.key === layerKey(behind, design) ? probed.rgba : await renderRgba(behind, design)
+    covered = { image: { ...design, data }, box: whole }
+  }
   if (clock) {
     const drawn = clock.draw({
       backdrop: behind ? await renderRgba(stackOf(design, children, [behind]), design) : base,
@@ -355,10 +385,10 @@ export async function composeFrame(req: RenderRequest): Promise<ComposedFrame> {
       emphasis: props.emphasis.behind,
     })
     place(drawn.image, drawn.box)
-    if (occluded) clockInk = onCanvas(drawn.image, drawn.box, design, ink)
+    if (occluded) covered = covered ? { image: { ...design, data: onCanvas(drawn, covered.image.data, design) }, box: whole } : drawn
   }
-  const covered = clockInk ?? ink
-  if (covered && canvas?.subject) place(maskedSubject(canvas.subject, canvas.box, covered, design), canvas.box)
+  const cover = covered && canvas?.subject && maskedSubject(canvas.subject, canvas.box, covered)
+  if (cover) place(cover.image, cover.box)
   if (front) children.push(fill(front.node, design))
   const icon = theme.weatherIcon?.(props)
   if (icon) {

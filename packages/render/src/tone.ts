@@ -1,4 +1,4 @@
-import type { Emphasis } from '@cookieframe/themes'
+import type { Emphasis, Rect } from '@cookieframe/themes'
 import { CONTRAST } from './constants'
 
 const LIN = new Float32Array(256).map((_, v) => {
@@ -15,24 +15,37 @@ export function luminanceOf(rgb: number[]): number {
   return 0.2126 * LIN[Math.round(rgb[0]!)]! + 0.7152 * LIN[Math.round(rgb[1]!)]! + 0.0722 * LIN[Math.round(rgb[2]!)]!
 }
 
+/** Text whose contrast is measured: RGBA over the whole canvas, or coverage in one colour within `box`. */
+export type InkLayer = { rgba: Uint8Array } | { ink: Uint8Array; rgb: [number, number, number]; box: Rect }
+
 /**
  * How much help text needs to read over `base`: compares the ink's own colour with the pixels
  * under its glyphs (WCAG contrast), one step more when the background is busy.
  */
-export function measureEmphasis(base: Uint8Array, layer: Uint8Array | null): Emphasis {
+export function measureEmphasis(base: Uint8Array, layer: InkLayer | null, width: number): Emphasis {
   if (!layer) return 'none'
   let n = 0
   let inkL = 0
   let bgL = 0
   let bgL2 = 0
-  for (let i = 0; i < layer.length; i += 8) {
-    if (layer[i + 3]! < 200) continue
-    const l = luminance(layer, i)
+  const add = (l: number, i: number) => {
     const b = luminance(base, i)
     inkL += l
     bgL += b
     bgL2 += b * b
     n++
+  }
+  // Every other pixel is plenty.
+  if ('rgba' in layer) {
+    const { rgba } = layer
+    for (let i = 0; i < rgba.length; i += 8) if (rgba[i + 3]! >= 200) add(luminance(rgba, i), i)
+  } else {
+    const { ink, rgb, box } = layer
+    const l = luminanceOf(rgb)
+    for (let y = box.y; y < box.y + box.h; y++) {
+      const from = y * width + box.x
+      for (let p = from + (from & 1); p < from + box.w; p += 2) if (ink[p]! >= 200) add(l, p * 4)
+    }
   }
   if (n === 0) return 'none'
   inkL /= n

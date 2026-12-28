@@ -5,10 +5,12 @@ const toLinear = (v: number) => {
   const c = v / 255
   return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
 }
+const LINEAR = Float64Array.from({ length: 256 }, (_, v) => toLinear(v))
 const toByte = (v: number) => 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)
 
+/** Of whole 0–255 channels. */
 export function oklab(r: number, g: number, b: number): Lab {
-  const [R, G, B] = [toLinear(r), toLinear(g), toLinear(b)]
+  const [R, G, B] = [LINEAR[r]!, LINEAR[g]!, LINEAR[b]!]
   const l = Math.cbrt(0.4122214708 * R + 0.5363325363 * G + 0.0514459929 * B)
   const m = Math.cbrt(0.2119034982 * R + 0.6806995451 * G + 0.1073969566 * B)
   const s = Math.cbrt(0.0883024619 * R + 0.2817188376 * G + 0.6299787005 * B)

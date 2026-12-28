@@ -1,6 +1,6 @@
 import type { PixelSize } from '@cookieframe/shared'
 import type { Clarity, Emphasis, Rect, RgbaImage } from '@cookieframe/themes'
-import { blur } from './blur'
+import { blur, blurWithin } from './blur'
 import { CLARITY, GLASS } from './constants'
 import { luminanceOf } from './tone'
 import { tubeField, type Tube, type TubeField } from './tube'
@@ -10,36 +10,35 @@ import { tubeField, type Tube, type TubeField } from './tube'
  * not refract the subject itself, or a smear of it shows beside its outline.
  */
 function inpaint(planes: Float32Array[], covered: Float32Array, w: number, h: number): Float32Array[] {
-  const weight = covered.map((c) => 1 - c)
   const fill = (vals: Float32Array[], wt: Float32Array, w: number, h: number): Float32Array[] => {
     if (w <= 2 || h <= 2) return vals
     const w2 = Math.ceil(w / 2)
     const h2 = Math.ceil(h / 2)
-    const down = vals.map(() => new Float32Array(w2 * h2))
     const dw = new Float32Array(w2 * h2)
     for (let y = 0; y < h; y++)
-      for (let x = 0; x < w; x++) {
-        const i = y * w + x
-        const j = (y >> 1) * w2 + (x >> 1)
-        dw[j]! += wt[i]!
-        vals.forEach((v, c) => (down[c]![j]! += v[i]! * wt[i]!))
-      }
-    for (let j = 0; j < dw.length; j++) {
-      if (dw[j]! > 0) for (const p of down) p[j]! /= dw[j]!
-      dw[j] = Math.min(1, dw[j]!)
-    }
+      for (let x = 0; x < w; x++) dw[(y >> 1) * w2 + (x >> 1)]! += wt[y * w + x]!
+    const down = vals.map((v) => {
+      const p = new Float32Array(w2 * h2)
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < w; x++) p[(y >> 1) * w2 + (x >> 1)]! += v[y * w + x]! * wt[y * w + x]!
+      for (let j = 0; j < p.length; j++) if (dw[j]! > 0) p[j]! /= dw[j]!
+      return p
+    })
+    for (let j = 0; j < dw.length; j++) dw[j] = Math.min(1, dw[j]!)
+    // Pixels with full weight keep their value; only the others look at the coarser level.
+    if (!wt.some((v) => v < 1)) return vals
     const up = fill(down, dw, w2, h2)
     return vals.map((v, c) => {
-      const out = new Float32Array(v.length)
+      const out = v.slice()
       for (let y = 0; y < h; y++)
         for (let x = 0; x < w; x++) {
           const i = y * w + x
-          out[i] = v[i]! * wt[i]! + bilinear(up[c]!, w2, h2, x / 2 - 0.25, y / 2 - 0.25) * (1 - wt[i]!)
+          if (wt[i]! < 1) out[i] = v[i]! * wt[i]! + bilinear(up[c]!, w2, h2, x / 2 - 0.25, y / 2 - 0.25) * (1 - wt[i]!)
         }
       return out
     })
   }
-  return fill(planes, weight, w, h)
+  return fill(planes, covered.map((c) => 1 - c), w, h)
 }
 
 export function bilinear(p: Float32Array, w: number, h: number, x: number, y: number): number {
@@ -104,16 +103,20 @@ function milkFor(planes: Float32Array[], depth: Float32Array, tint: number[], gl
 /** The pixels of `box` as float planes, with the subject standing in front filled in from around it. */
 export function planesBehind(backdrop: Uint8Array, inFront: Uint8Array | null, size: PixelSize, box: Rect, thick: number): Float32Array[] {
   const { w, h } = box
-  const planes = [new Float32Array(w * h), new Float32Array(w * h), new Float32Array(w * h)]
-  const covered = inFront ? new Float32Array(w * h) : null
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      const s = (y + box.y) * size.width + x + box.x
-      const i = y * w + x
-      for (let c = 0; c < 3; c++) planes[c]![i] = backdrop[s * 4 + c]!
-      if (covered) covered[i] = inFront![s]! / 255
+  const planes = [0, 1, 2].map((c) => {
+    const plane = new Float32Array(w * h)
+    for (let y = 0; y < h; y++) {
+      const s = ((y + box.y) * size.width + box.x) * 4 + c
+      for (let x = 0; x < w; x++) plane[y * w + x] = backdrop[s + x * 4]!
     }
-  if (!covered) return planes
+    return plane
+  })
+  if (!inFront) return planes
+  const covered = new Float32Array(w * h)
+  for (let y = 0; y < h; y++) {
+    const s = (y + box.y) * size.width + box.x
+    for (let x = 0; x < w; x++) covered[y * w + x] = inFront[s + x]! / 255
+  }
   // Grown a little, so the matte's soft edge does not leave a fringe of the subject behind.
   const grown = blur(covered, w, h, Math.max(1.5, thick * 0.15)).map((v) => Math.min(1, v * 4))
   return inpaint(planes, grown, w, h)
@@ -122,15 +125,40 @@ export function planesBehind(backdrop: Uint8Array, inFront: Uint8Array | null, s
 /** Share of a pixel that a surface at this depth covers. */
 export const cover = (depth: number, scale = 1) => Math.max(0, Math.min(1, depth * scale + 0.5))
 
-/** Colour of the glass where the tube is, seen over `planes`; those pixels outside it stay as they are. */
-function pane(planes: Float32Array[], field: TubeField, tint: number[], thick: number, glass: Glass): Float32Array[] {
+/** Widths of a line drawn with `exp(-distance / width)` after which nothing of it is left to see. */
+export const FAINT = 16
+
+/** The part of a field's box that its shape covers, in px of that box. */
+export function insideOf({ box: { w, h }, depth }: TubeField): Rect {
+  let [x0, y0, x1, y1] = [w, h, -1, -1]
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      if (depth[y * w + x]! <= -0.5) continue
+      if (x < x0) x0 = x
+      if (x > x1) x1 = x
+      if (y < y0) y0 = y
+      y1 = y
+    }
+  return x1 < 0 ? { x: 0, y: 0, w: 0, h: 0 } : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }
+}
+
+/** What the pane shows of `planes` behind it, blurred by `frost`, as far as the glass can look sideways. */
+function frosted(planes: Float32Array[], field: TubeField, thick: number, glass: Glass, frost: number): Float32Array[] {
+  const { x, y, w, h } = insideOf(field)
+  const far = Math.ceil(thick * glass.bendReach * Math.max(...GLASS.dispersion)) + 2
+  return planes.map((p) => blurWithin(p, field.box.w, field.box.h, frost, { x: x - far, y: y - far, w: w + 2 * far, h: h + 2 * far }))
+}
+
+/** Colour of the glass where the tube is, seen over `behind`; pixels outside it are left at 0. */
+function pane(behind: Float32Array[], field: TubeField, tint: number[], thick: number, glass: Glass, frost: number): Float32Array[] {
+  const planes = frost ? frosted(behind, field, thick, glass, frost) : behind
   const { box, depth, nx, ny } = field
   const { w, h } = box
   const milk = milkFor(planes, depth, tint, glass)
   const milkEdge = milk + glass.milkEdge - glass.milk
   const rim = Math.max(GLASS.rimMinPx, thick * glass.rim)
   const zone = thick * glass.bendZone
-  const out = planes.map((p) => p.slice())
+  const out = planes.map((p) => new Float32Array(p.length))
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const i = y * w + x
@@ -143,7 +171,7 @@ function pane(planes: Float32Array[], field: TubeField, tint: number[], thick: n
       const veil = milk + (milkEdge - milk) * edge
       for (let c = 0; c < 3; c++) {
         const far = bend * GLASS.dispersion[c]!
-        let v = bilinear(planes[c]!, w, h, x + nx[i]! * far, y + ny[i]! * far)
+        let v = far ? bilinear(planes[c]!, w, h, x + nx[i]! * far, y + ny[i]! * far) : planes[c]![i]!
         v += (tint[c]! - v) * veil
         out[c]![i] = v + (255 - v) * lit
       }
@@ -178,29 +206,37 @@ export function renderPanes(o: {
   const n = w * h
   let { seen } = o
   const solid = new Float32Array(n)
+  /** Least distance to any pane, 0 inside. */
+  const away = new Float32Array(n).fill(1e6)
   for (const { field, tint, thick, glass, frost } of o.panes) {
     const { depth } = field
-    const face = pane(frost ? seen.map((p) => blur(p, w, h, frost)) : seen, field, tint, thick, glass)
+    const face = pane(seen, field, tint, thick, glass, frost ?? 0)
     // A line of shade outside each pane keeps it apart from the one behind.
-    seen = seen.map((p, c) =>
-      p.map((v, i) => {
+    seen = seen.map((p, c) => {
+      const out = p.slice()
+      const over = face[c]!
+      for (let i = 0; i < n; i++) {
         const a = cover(depth[i]!)
+        if (a === 0 && solid[i] === 0) continue
         const shade = solid[i]! * o.between * Math.exp(-Math.max(0, -depth[i]!) / o.line)
-        return v * (1 - shade) * (1 - a) + face[c]![i]! * a
-      }),
-    )
-    for (let i = 0; i < n; i++) solid[i] = Math.max(solid[i]!, cover(depth[i]!))
+        out[i] = p[i]! * (1 - shade) * (1 - a) + over[i]! * a
+      }
+      return out
+    })
+    for (let i = 0; i < n; i++) {
+      solid[i] = Math.max(solid[i]!, cover(depth[i]!))
+      away[i] = Math.min(away[i]!, Math.max(0, -depth[i]!))
+    }
   }
   const shade = blur(solid, w, h, o.shadow.blur)
   const data = new Uint8Array(n * 4)
   for (let i = 0; i < n; i++) {
     const on = solid[i]!
-    const away = Math.max(0, -Math.max(...o.panes.map((p) => p.field.depth[i]!)))
-    const line = o.around * Math.exp(-away / o.line)
+    const line = o.around && o.around * Math.exp(-away[i]! / o.line)
     const alpha = on + Math.min(1, shade[i]! * o.shadow.strength + line) * (1 - on)
     if (alpha <= 0) continue
     // `seen` already holds the photo under a soft edge, so only the covered share is taken from it.
-    for (let c = 0; c < 3; c++) data[i * 4 + c] = Math.max(0, Math.min(255, Math.round((seen[c]![i]! * on) / alpha)))
+    if (on > 0) for (let c = 0; c < 3; c++) data[i * 4 + c] = Math.max(0, Math.min(255, Math.round((seen[c]![i]! * on) / alpha)))
     data[i * 4 + 3] = Math.round(alpha * 255)
   }
   return { image: { width: w, height: h, data }, box }
@@ -210,6 +246,7 @@ export interface GlassInput {
   /** Opaque RGBA of everything behind the glass, full canvas. */
   backdrop: Uint8Array
   tube: Tube
+  field: TubeField
   /** Text colour, 0–255. */
   tint: [number, number, number]
   size: PixelSize
@@ -219,21 +256,26 @@ export interface GlassInput {
   clarity: Clarity
 }
 
+/** How far outside the tube its outline and shadow go. */
+const glassReach = (tube: Tube) => Math.max(4, tube.half * 2 * GLASS.reach)
+
+/** The tube with room for its outline and shadow. */
+export const glassField = (tube: Tube, size: PixelSize) => tubeField(tube, size, glassReach(tube))
+
 /**
  * Draws the tube as clear glass: the photo shows through almost unchanged, only a narrow zone along
  * the edge bends it, and a hairline of light runs down the sides. Returns the glass with its
  * outline and shadow, to be drawn over the backdrop at `box`.
  */
 export function renderGlass(input: GlassInput): { image: RgbaImage; box: Rect } {
-  const { backdrop, tube, tint, size } = input
+  const { backdrop, tube, field, tint, size } = input
   const thick = tube.half * 2
-  const reach = Math.max(4, thick * GLASS.reach)
-  const field = tubeField(tube, size, reach)
+  const reach = glassReach(tube)
   const { box, depth } = field
   const { w, h } = box
   const { glass, frost } = atClarity(GLASS, input.clarity, thick)
   const behind = planesBehind(backdrop, input.inFront, size, box, thick)
-  const face = pane(frost ? behind.map((p) => blur(p, w, h, frost)) : behind, field, tint, thick, glass)
+  const face = pane(behind, field, tint, thick, glass, frost)
   const rim = Math.max(GLASS.rimMinPx, thick * GLASS.rim)
   const outline = GLASS.outline[input.emphasis]
   const shadow = GLASS.shadow[input.emphasis]

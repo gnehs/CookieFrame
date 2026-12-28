@@ -23,11 +23,25 @@ function getRenderer(): Promise<Renderer> {
   return renderer
 }
 
-async function sizeOf(src: Uint8Array): Promise<PixelSize> {
+/** Remembers what was worked out from an encoded image for as long as its bytes are around. */
+function perImage<T>(make: (src: Uint8Array) => Promise<T>) {
+  const known = new WeakMap<Uint8Array, Promise<T>>()
+  return (src: Uint8Array): Promise<T> => {
+    let hit = known.get(src)
+    if (!hit) {
+      hit = make(src)
+      hit.catch(() => known.delete(src))
+      known.set(src, hit)
+    }
+    return hit
+  }
+}
+
+const sizeOf = perImage(async (src): Promise<PixelSize> => {
   const m = await sharp(src).metadata()
   const swap = (m.orientation ?? 1) >= 5
   return { width: swap ? m.height! : m.width!, height: swap ? m.width! : m.height! }
-}
+})
 
 export const platform: Platform = {
   canvasCacheSize: 6,
@@ -45,8 +59,10 @@ export const platform: Platform = {
   async matte(src, { over, crop, w, h }) {
     let img = sharp(src).greyscale()
     const m = await img.metadata()
-    if (m.width !== over.width || m.height !== over.height)
-      img = sharp(await img.resize(over.width, over.height, { fit: 'fill' }).toBuffer()).greyscale()
+    if (m.width !== over.width || m.height !== over.height) {
+      const { data, info } = await img.resize(over.width, over.height, { fit: 'fill' }).raw().toBuffer({ resolveWithObject: true })
+      img = sharp(data, { raw: info }).greyscale()
+    }
     if (crop) img = img.extract(cropBox(crop, over.width, over.height))
     return img.resize(w, h, { fit: 'fill', kernel: 'cubic' }).extractChannel(0).raw().toBuffer()
   },

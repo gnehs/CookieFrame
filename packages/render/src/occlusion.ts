@@ -1,3 +1,4 @@
+import type { Rect } from '@cookieframe/themes'
 import { OCCLUSION } from './constants'
 
 export interface OcclusionStats {
@@ -24,17 +25,31 @@ export interface Segment {
   x1: number
 }
 
+/** Where a text's ink is, digit by digit: all the gate below needs to know of it, whatever stands in front. */
+export interface InkShape {
+  glyphs: {
+    /** Canvas positions of the ink, row by row. */
+    at: Uint32Array
+    /** How many of them, from the start, are in the digit's upper half. */
+    top: number
+  }[]
+}
+
+/** Alpha of one pixel per `step` bytes, starting at byte `offset`: 1 and 0 for a plane, 4 and 3 for RGBA. */
+interface Alpha {
+  data: Uint8Array
+  step: 1 | 4
+  offset: 0 | 3
+}
+export const planeAlpha = (data: Uint8Array): Alpha => ({ data, step: 1, offset: 0 })
+export const rgbaAlpha = (data: Uint8Array): Alpha => ({ data, step: 4, offset: 3 })
+
 /** Splits ink into glyphs by empty columns; digits of a clock face never touch. */
-function segments(ink: Uint8Array, width: number, height: number): Segment[] {
-  const cols = new Uint32Array(width)
-  for (let y = 0; y < height; y++) {
-    const row = y * width
-    for (let x = 0; x < width; x++) if (ink[row + x]! >= OCCLUSION.glyphAlpha) cols[x]!++
-  }
+function segments(inked: Uint8Array): Segment[] {
   const out: Segment[] = []
   let start = -1
-  for (let x = 0; x <= width; x++) {
-    const on = x < width && cols[x]! > 0
+  for (let x = 0; x <= inked.length; x++) {
+    const on = inked[x] === 1
     if (on && start < 0) start = x
     if (!on && start >= 0) {
       out.push({ x0: start, x1: x })
@@ -44,76 +59,79 @@ function segments(ink: Uint8Array, width: number, height: number): Segment[] {
   return out
 }
 
-/**
- * §8.2 gate: may the subject cover this text? `ink` is the text layer's alpha rendered alone and
- * `matte` the subject matte placed on the same canvas, both one byte per pixel. `overallMin` is the
- * overlap below which covering is not worth it. `glyphs` says where each digit is when they touch.
- */
-export function checkOcclusion(ink: Uint8Array, matte: Uint8Array, width: number, height: number, overallMin: number = OCCLUSION.overallMin, glyphs?: Segment[]): OcclusionVerdict {
-  const O = OCCLUSION
-  let subjectPx = 0
-  for (let i = 0; i < matte.length; i++) if (matte[i]! >= O.subjectAlpha) subjectPx++
-  const stats: OcclusionStats = {
-    subject: subjectPx / matte.length,
-    overall: 0,
-    worstGlyph: 0,
-    worstTopHalf: 0,
-    semi: 0,
-    glyphs: 0,
+/** `glyphs` says where each digit is when they touch; `within` bounds the ink when that is known. */
+export function inkShape({ data, step, offset }: Alpha, width: number, height: number, glyphs?: Segment[], within: Rect = { x: 0, y: 0, w: width, h: height }): InkShape {
+  let at = new Uint32Array(1 << 14)
+  let n = 0
+  const inked = new Uint8Array(width)
+  for (let y = within.y; y < within.y + within.h; y++) {
+    const row = y * width
+    for (let x = within.x; x < within.x + within.w; x++) {
+      if (data[(row + x) * step + offset]! < OCCLUSION.glyphAlpha) continue
+      if (n === at.length) {
+        const more = new Uint32Array(n * 2)
+        more.set(at)
+        at = more
+      }
+      at[n++] = row + x
+      inked[x] = 1
+    }
   }
+  return {
+    glyphs: (glyphs ?? segments(inked)).map(({ x0, x1 }) => {
+      const own = at.subarray(0, n).filter((i) => i % width >= x0 && i % width < x1)
+      if (!own.length) return { at: own, top: 0 }
+      const mid = (Math.floor(own[0]! / width) + Math.floor(own[own.length - 1]! / width)) / 2
+      let top = 0
+      while (top < own.length && Math.floor(own[top]! / width) < mid) top++
+      return { at: own, top }
+    }),
+  }
+}
+
+/** Share of the canvas that `matte` calls subject. */
+export function subjectShare(matte: Uint8Array): number {
+  let n = 0
+  for (let i = 0; i < matte.length; i++) if (matte[i]! >= OCCLUSION.subjectAlpha) n++
+  return n / matte.length
+}
+
+/**
+ * §8.2 gate: may the subject cover this text? `matte` is the subject matte placed on the ink's canvas, one
+ * byte per pixel, and `subject` its `subjectShare`. `overallMin` is the overlap below which covering is
+ * not worth it.
+ */
+export function judgeOcclusion(ink: InkShape, matte: Uint8Array, subject: number, overallMin: number = OCCLUSION.overallMin): OcclusionVerdict {
+  const O = OCCLUSION
+  const stats: OcclusionStats = { subject, overall: 0, worstGlyph: 0, worstTopHalf: 0, semi: 0, glyphs: 0 }
 
   let inkPx = 0
   let covered = 0
   let overlap = 0
   let semi = 0
-  const segs = glyphs ?? segments(ink, width, height)
-  const segInk = segs.map(() => 0)
-  const segCovered = segs.map(() => 0)
-  const segTop = segs.map(() => 0)
-  const segTopCovered = segs.map(() => 0)
-
-  segs.forEach((s, k) => {
-    let y0 = height
-    let y1 = -1
-    for (let y = 0; y < height; y++) {
-      const row = y * width
-      for (let x = s.x0; x < s.x1; x++) {
-        if (ink[row + x]! >= O.glyphAlpha) {
-          if (y < y0) y0 = y
-          y1 = y
-          break
-        }
-      }
+  const counts = ink.glyphs.map(({ at, top }) => {
+    let all = 0
+    let above = 0
+    for (let k = 0; k < at.length; k++) {
+      const m = matte[at[k]!]!
+      if (m <= O.semiLow) continue
+      overlap++
+      if (m < O.semiHigh) semi++
+      if (m < O.subjectAlpha) continue
+      all++
+      if (k < top) above++
     }
-    const mid = (y0 + y1) / 2
-    for (let y = y0; y <= y1; y++) {
-      const row = y * width
-      for (let x = s.x0; x < s.x1; x++) {
-        const i = row + x
-        if (ink[i]! < O.glyphAlpha) continue
-        const m = matte[i]!
-        segInk[k]!++
-        if (y < mid) segTop[k]!++
-        if (m > O.semiLow) {
-          overlap++
-          if (m < O.semiHigh) semi++
-        }
-        if (m >= O.subjectAlpha) {
-          segCovered[k]!++
-          if (y < mid) segTopCovered[k]!++
-        }
-      }
-    }
-    inkPx += segInk[k]!
-    covered += segCovered[k]!
+    inkPx += at.length
+    covered += all
+    return { all, above }
   })
 
-  const largest = Math.max(0, ...segInk)
-  segs.forEach((_, k) => {
-    if (segInk[k]! < largest * O.punctuationRatio) return
+  const largest = Math.max(0, ...ink.glyphs.map((g) => g.at.length))
+  ink.glyphs.forEach(({ at, top }, k) => {
+    if (at.length < largest * O.punctuationRatio) return
     stats.glyphs++
-    stats.worstGlyph = Math.max(stats.worstGlyph, segCovered[k]! / segInk[k]!)
-    if (segTop[k]! > 0) stats.worstTopHalf = Math.max(stats.worstTopHalf, segTopCovered[k]! / segTop[k]!)
+    stats.worstGlyph = Math.max(stats.worstGlyph, counts[k]!.all / at.length)
+    if (top > 0) stats.worstTopHalf = Math.max(stats.worstTopHalf, counts[k]!.above / top)
   })
   stats.overall = inkPx > 0 ? covered / inkPx : 0
   stats.semi = overlap > 0 ? semi / overlap : 0
@@ -131,9 +149,7 @@ export function checkOcclusion(ink: Uint8Array, matte: Uint8Array, width: number
   return { ok: true, stats }
 }
 
-/** Alpha channel of an RGBA buffer. */
-export function alphaOf(rgba: Uint8Array): Uint8Array {
-  const out = new Uint8Array(rgba.length / 4)
-  for (let i = 0, j = 3; i < out.length; i++, j += 4) out[i] = rgba[j]!
-  return out
+/** `judgeOcclusion` for ink given as one byte per pixel, on its own. */
+export function checkOcclusion(ink: Uint8Array, matte: Uint8Array, width: number, height: number): OcclusionVerdict {
+  return judgeOcclusion(inkShape(planeAlpha(ink), width, height), matte, subjectShare(matte))
 }
