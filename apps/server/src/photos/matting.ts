@@ -82,7 +82,7 @@ export class MattingService {
   async matteFor(checksum: string, edited: boolean, source: Uint8Array): Promise<Uint8Array | null> {
     if (!this.o.enabled()) return null
     const meta = await sharp(source).metadata()
-    const fit = (png: Uint8Array) => sharp(png).resize(meta.width, meta.height, { fit: 'fill' }).toColourspace('b-w').png().toBuffer().then((b) => new Uint8Array(b))
+    const fit = (png: Uint8Array) => sharp(png).resize(meta.width, meta.height, { fit: 'fill' }).toColourspace('b-w').png({ compressionLevel: 2 }).toBuffer().then((b) => new Uint8Array(b))
     const key = matteKey(checksum, edited, this.modelVersion)
     const row = this.db.select().from(schema.mattes).where(eq(schema.mattes.key, key)).get()
     if (row?.status === 'failed') return null

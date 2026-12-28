@@ -148,17 +148,19 @@ export class PhotoAnalyzer {
   private async run(asset: Asset, account: Account): Promise<PhotoRow> {
     const screenshot = looksLikeScreenshot(asset)
     let document = false
-    try {
-      const ocr = await account.client.getAssetOcr(asset.id)
-      document = looksLikeDocument(ocr, asset.exifInfo?.exifImageWidth ?? asset.width, asset.exifInfo?.exifImageHeight ?? asset.height)
-    } catch {}
     let blurScore: number | null = null
     let hash: string | null = null
-    try {
+    const readText = async () => {
+      const ocr = await account.client.getAssetOcr(asset.id)
+      document = looksLikeDocument(ocr, asset.exifInfo?.exifImageWidth ?? asset.width, asset.exifInfo?.exifImageHeight ?? asset.height)
+    }
+    const look = async () => {
       const thumb = await account.client.thumbnail(asset.id, 'thumbnail')
       blurScore = await laplacianVariance(thumb.bytes)
       hash = await dHash(thumb.bytes)
-    } catch {}
+    }
+    // Either may fail, and the photo is then judged without it.
+    await Promise.allSettled([readText(), look()])
     const taken = takenAt(asset)
     const row: PhotoRow = {
       assetId: asset.id,
