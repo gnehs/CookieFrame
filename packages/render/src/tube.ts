@@ -158,9 +158,10 @@ export interface TubeField {
 
 /**
  * Rasterises the tube with `reach` px of the outside around it; `scale` shrinks canvas px. Depths are
- * worked out up to `known` px outside the tube, and further out they are just very low.
+ * worked out up to `known` px outside the tube, and further out they are just very low. Past `enough`
+ * px inside, any depth above that will do.
  */
-export function tubeField(tube: Tube, size: PixelSize, reach: number, scale = 1, known = reach): TubeField {
+export function tubeField(tube: Tube, size: PixelSize, reach: number, scale = 1, known = reach, enough = Infinity): TubeField {
   const x0 = Math.max(0, Math.floor((tube.box.x - reach) * scale))
   const y0 = Math.max(0, Math.floor((tube.box.y - reach) * scale))
   const x1 = Math.min(Math.ceil(size.width * scale), Math.ceil((tube.box.x + tube.box.w + reach) * scale))
@@ -193,6 +194,8 @@ export function tubeField(tube: Tube, size: PixelSize, reach: number, scale = 1,
       const xb = last(right + side, x0, w)
       const row = y * w
       for (let x = first(left - side, x0); x <= xb; x++) {
+        const had = depth[row + x]!
+        if (had >= enough) continue
         const px = (x + x0 + 0.5) / scale - ax
         const along = px * tx + py * ty
         const t = along < 0 ? 0 : along > len ? len : along
@@ -200,7 +203,7 @@ export function tubeField(tube: Tube, size: PixelSize, reach: number, scale = 1,
         const ey = ty * t - py
         const r2 = ex * ex + ey * ey
         // Most pixels are nearer to a piece drawn before; comparing squares spares them the root.
-        const near = half - depth[row + x]!
+        const near = half - had
         if (r2 >= near * near) continue
         const r = Math.sqrt(r2)
         depth[row + x] = half - r

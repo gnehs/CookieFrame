@@ -53,18 +53,22 @@ export function blur(src: Float32Array, w: number, h: number, sigma: number): Fl
   return out
 }
 
-/** `blur` where only the pixels of `need` are used afterwards; the rest of the plane is left at 0. */
+/** The pixels of a `w` × `h` plane that a blur of `sigma` looks at to work out those of `need`. */
+export function blurReach(need: Rect, w: number, h: number, sigma: number): Rect {
+  const margin = 3 * radiusOf(sigma) + 1
+  const x = Math.max(0, need.x - margin)
+  const y = Math.max(0, need.y - margin)
+  return { x, y, w: Math.max(0, Math.min(w, need.x + need.w + margin) - x), h: Math.max(0, Math.min(h, need.y + need.h + margin) - y) }
+}
+
+/** `blur` where only the pixels of `need` are used afterwards; those out of its reach are left at 0. */
 export function blurWithin(src: Float32Array, w: number, h: number, sigma: number, need: Rect): Float32Array {
   const out = new Float32Array(src.length)
-  const margin = 3 * radiusOf(sigma) + 1
-  const x0 = Math.max(0, need.x - margin)
-  const y0 = Math.max(0, need.y - margin)
-  const cw = Math.min(w, need.x + need.w + margin) - x0
-  const ch = Math.min(h, need.y + need.h + margin) - y0
-  if (cw <= 0 || ch <= 0) return out
-  const part = new Float32Array(cw * ch)
-  for (let y = 0; y < ch; y++) part.set(src.subarray((y + y0) * w + x0, (y + y0) * w + x0 + cw), y * cw)
-  const soft = blur(part, cw, ch, sigma)
-  for (let y = 0; y < ch; y++) out.set(soft.subarray(y * cw, (y + 1) * cw), (y + y0) * w + x0)
+  const r = blurReach(need, w, h, sigma)
+  if (!need.w || !r.w || !r.h) return out
+  const part = new Float32Array(r.w * r.h)
+  for (let y = 0; y < r.h; y++) part.set(src.subarray((y + r.y) * w + r.x, (y + r.y) * w + r.x + r.w), y * r.w)
+  const soft = blur(part, r.w, r.h, sigma)
+  for (let y = 0; y < r.h; y++) out.set(soft.subarray(y * r.w, (y + 1) * r.w), (y + r.y) * w + r.x)
   return out
 }

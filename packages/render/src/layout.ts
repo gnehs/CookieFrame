@@ -12,7 +12,7 @@ import type {
 } from '@cookieframe/shared'
 import { themes, zonedParts, type Rect } from '@cookieframe/themes'
 import { CROP_ZOOMS, LAYOUT_WEIGHTS as LW, MAX_UPSCALE, MIN_CROP_KEEP, POP_OUT_MAX_WIDTH, SUBJECT } from './constants'
-import { canvasToSource, designSize, growUp, hasRoomForPair, intersectArea, pairTarget, placementFor, roomAbove, sourceToCanvas, type Placement } from './geometry'
+import { canvasToSource, designSize, growUp, hasRoomForPair, intersectArea, pairTarget, placementFor, roomAbove, sourceToCanvas, unionRect, type Placement } from './geometry'
 import { buildTube, fitHeight, tubeInk } from './tube'
 import { bubbleInk, buildBubble } from './bubble'
 import { inkShape, judgeOcclusion, planeAlpha, subjectShare, type InkShape } from './occlusion'
@@ -289,13 +289,6 @@ function textInk(rgba: Uint8Array, design: PixelSize): FaceInk {
   return { shape: inkShape(planeAlpha(grid), gw, gh), box: inkBox(rgba, design) }
 }
 
-function unionRect(a: Rect | null, b: Rect | null): Rect | null {
-  if (!a || !b) return a ?? b
-  const x = Math.min(a.x, b.x)
-  const y = Math.min(a.y, b.y)
-  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }
-}
-
 function inkBox(rgba: Uint8Array, design: PixelSize): Rect | null {
   let x0 = design.width, y0 = design.height, x1 = -1, y1 = -1
   for (let y = 0; y < design.height; y += 2)
@@ -338,7 +331,7 @@ interface ClockInk {
   box: Rect | null
 }
 
-const clockInk = (faces: FaceInk[]): ClockInk => ({ faces, box: faces.reduce<Rect | null>((box, f) => unionRect(box, f.box), null) })
+const clockInk = (faces: FaceInk[]): ClockInk => ({ faces, box: faces.reduce<Rect | null>((box, f) => (box && f.box ? unionRect(box, f.box) : (box ?? f.box)), null) })
 
 /**
  * Clock faces depend on the device's settings and not on the photo, so from the second photo on they are

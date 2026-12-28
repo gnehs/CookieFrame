@@ -38,7 +38,9 @@ function inpaint(planes: Float32Array[], covered: Float32Array, w: number, h: nu
       return out
     })
   }
-  return fill(planes, covered.map((c) => 1 - c), w, h)
+  const weight = new Float32Array(covered.length)
+  for (let i = 0; i < weight.length; i++) weight[i] = 1 - covered[i]!
+  return fill(planes, weight, w, h)
 }
 
 export function bilinear(p: Float32Array, w: number, h: number, x: number, y: number): number {
@@ -118,7 +120,8 @@ export function planesBehind(backdrop: Uint8Array, inFront: Uint8Array | null, s
     for (let x = 0; x < w; x++) covered[y * w + x] = inFront[s + x]! / 255
   }
   // Grown a little, so the matte's soft edge does not leave a fringe of the subject behind.
-  const grown = blur(covered, w, h, Math.max(1.5, thick * 0.15)).map((v) => Math.min(1, v * 4))
+  const grown = blur(covered, w, h, Math.max(1.5, thick * 0.15))
+  for (let i = 0; i < grown.length; i++) grown[i] = Math.min(1, grown[i]! * 4)
   return inpaint(planes, grown, w, h)
 }
 
@@ -190,7 +193,7 @@ export interface Pane {
 
 /**
  * Panes of glass from back to front, each over what the ones before it show. All fields cover the
- * same box, whose pixels are `seen`.
+ * same box, whose pixels are `seen`; the panes are drawn into it.
  */
 export function renderPanes(o: {
   seen: Float32Array[]
@@ -204,7 +207,8 @@ export function renderPanes(o: {
   const { box } = o.panes[0]!.field
   const { w, h } = box
   const n = w * h
-  let { seen } = o
+  const { seen } = o
+  const [r, g, b] = seen as [Float32Array, Float32Array, Float32Array]
   const solid = new Float32Array(n)
   /** Least distance to any pane, 0 inside. */
   const away = new Float32Array(n).fill(1e6)
@@ -212,20 +216,17 @@ export function renderPanes(o: {
     const { depth } = field
     const face = pane(seen, field, tint, thick, glass, frost ?? 0)
     // A line of shade outside each pane keeps it apart from the one behind.
-    seen = seen.map((p, c) => {
-      const out = p.slice()
-      const over = face[c]!
-      for (let i = 0; i < n; i++) {
-        const a = cover(depth[i]!)
-        if (a === 0 && solid[i] === 0) continue
-        const shade = solid[i]! * o.between * Math.exp(-Math.max(0, -depth[i]!) / o.line)
-        out[i] = p[i]! * (1 - shade) * (1 - a) + over[i]! * a
-      }
-      return out
-    })
     for (let i = 0; i < n; i++) {
-      solid[i] = Math.max(solid[i]!, cover(depth[i]!))
-      away[i] = Math.min(away[i]!, Math.max(0, -depth[i]!))
+      const d = depth[i]!
+      if (o.around) away[i] = Math.min(away[i]!, Math.max(0, -d))
+      const a = cover(d)
+      const under = solid[i]!
+      if (a === 0 && under === 0) continue
+      const shade = under && under * o.between * Math.exp(-Math.max(0, -d) / o.line)
+      r[i] = r[i]! * (1 - shade) * (1 - a) + face[0]![i]! * a
+      g[i] = g[i]! * (1 - shade) * (1 - a) + face[1]![i]! * a
+      b[i] = b[i]! * (1 - shade) * (1 - a) + face[2]![i]! * a
+      if (a > under) solid[i] = a
     }
   }
   const shade = blur(solid, w, h, o.shadow.blur)

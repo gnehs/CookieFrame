@@ -79,7 +79,13 @@ export function inkShape({ data, step, offset }: Alpha, width: number, height: n
   }
   return {
     glyphs: (glyphs ?? segments(inked)).map(({ x0, x1 }) => {
-      const own = at.subarray(0, n).filter((i) => i % width >= x0 && i % width < x1)
+      const mine = new Uint32Array(n)
+      let count = 0
+      for (let k = 0; k < n; k++) {
+        const x = at[k]! % width
+        if (x >= x0 && x < x1) mine[count++] = at[k]!
+      }
+      const own = mine.slice(0, count)
       if (!own.length) return { at: own, top: 0 }
       const mid = (Math.floor(own[0]! / width) + Math.floor(own[own.length - 1]! / width)) / 2
       let top = 0

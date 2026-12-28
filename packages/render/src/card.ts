@@ -7,20 +7,6 @@ import { luminanceOf } from './tone'
 
 type Rgb = [number, number, number]
 
-const lumaOf = (r: number, g: number, b: number) => 0.2126 * r + 0.7152 * g + 0.0722 * b
-
-/** Distance inwards from the edge of a rounded rectangle, and the direction that leads there. */
-function inwards(x: number, y: number, r: Rect, radius: number): [depth: number, nx: number, ny: number] {
-  const [px, py] = [x - r.x - r.w / 2, y - r.y - r.h / 2]
-  const [qx, qy] = [Math.abs(px) - r.w / 2 + radius, Math.abs(py) - r.h / 2 + radius]
-  const [sx, sy] = [-Math.sign(px), -Math.sign(py)]
-  if (qx > 0 && qy > 0) {
-    const d = Math.hypot(qx, qy)
-    return [radius - d, (sx * qx) / d, (sy * qy) / d]
-  }
-  return qx > qy ? [radius - qx, sx, 0] : [radius - qy, 0, sy]
-}
-
 /** How much of the photo's light to let through for `text` to read on nearly all of the face. */
 function dimming(faces: Rgb[], text: Rgb): number {
   const light = luminanceOf(text) + 0.05
@@ -66,24 +52,37 @@ export function renderCard({ backdrop, size, rect, radius, text, clarity }: Card
   const away = new Float32Array(n)
   const face = [0, 1, 2].map(() => new Float32Array(n))
   const faces: Rgb[] = []
+  const colour: Rgb = [0, 0, 0]
   for (let y = 0; y < h; y++)
     for (let x = 0; x < w; x++) {
       const i = y * w + x
-      const [depth, nx, ny] = inwards(x + box.x + 0.5, y + box.y + 0.5, rect, radius)
+      // Distance inwards from the edge of the rounded rectangle, and the direction that leads there.
+      const px = x + box.x + 0.5 - rect.x - rect.w / 2
+      const py = y + box.y + 0.5 - rect.y - rect.h / 2
+      const qx = Math.abs(px) - rect.w / 2 + radius
+      const qy = Math.abs(py) - rect.h / 2 + radius
+      const corner = qx > 0 && qy > 0
+      const d = corner ? Math.hypot(qx, qy) : Math.max(qx, qy)
+      const depth = radius - d
       away[i] = Math.max(0, -depth)
       if (depth <= -0.5) continue
+      const nx = corner ? (-Math.sign(px) * qx) / d : qx > qy ? -Math.sign(px) : 0
+      const ny = corner ? (-Math.sign(py) * qy) / d : qx > qy ? 0 : -Math.sign(py)
       solid[i] = cover(depth)
       const inside = Math.max(0, depth)
       const bend = radius * C.bend * Math.max(0, 1 - inside / bevel) ** 3
-      const [r, g, b] = seen.map((p, c) => bilinear(p, w, h, x + nx * bend * GLASS.dispersion[c]!, y + ny * bend * GLASS.dispersion[c]!)) as Rgb
-      const luma = lumaOf(r, g, b)
-      const colour = [r, g, b].map((v, c) => {
-        const vivid = Math.max(0, Math.min(255, luma + (v - luma) * saturate))
-        const v2 = vivid + (C.tint[c]! - vivid) * mix
-        return v2 + (255 - v2) * veil
-      }) as Rgb
-      for (let c = 0; c < 3; c++) face[c]![i] = colour[c]!
-      if (x % 4 === 0 && y % 4 === 0 && inside > 0) faces.push(colour)
+      for (let c = 0; c < 3; c++) {
+        const far = bend * GLASS.dispersion[c]!
+        colour[c] = bend ? bilinear(seen[c]!, w, h, x + nx * far, y + ny * far) : seen[c]![i]!
+      }
+      const luma = 0.2126 * colour[0] + 0.7152 * colour[1] + 0.0722 * colour[2]
+      for (let c = 0; c < 3; c++) {
+        const vivid = Math.max(0, Math.min(255, luma + (colour[c]! - luma) * saturate))
+        const tinted = vivid + (C.tint[c]! - vivid) * mix
+        colour[c] = tinted + (255 - tinted) * veil
+        face[c]![i] = colour[c]!
+      }
+      if (x % 4 === 0 && y % 4 === 0 && inside > 0) faces.push([...colour])
       // The light stands at the upper left; it also leaves through the corner across from it.
       const facing = Math.abs(nx * 0.55 + ny * 0.835)
       lit[i] = Math.exp(-(((inside - rim * 0.6) / rim) ** 2)) * (C.rimFlat + C.rimLit * facing ** 3)

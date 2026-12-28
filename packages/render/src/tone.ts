@@ -15,8 +15,8 @@ export function luminanceOf(rgb: number[]): number {
   return 0.2126 * LIN[Math.round(rgb[0]!)]! + 0.7152 * LIN[Math.round(rgb[1]!)]! + 0.0722 * LIN[Math.round(rgb[2]!)]!
 }
 
-/** Text whose contrast is measured: RGBA over the whole canvas, or coverage in one colour within `box`. */
-export type InkLayer = { rgba: Uint8Array } | { ink: Uint8Array; rgb: [number, number, number]; box: Rect }
+/** Text whose contrast is measured: RGBA over the whole canvas, or coverage in one colour, with everything inside `box`. */
+export type InkLayer = { rgba: Uint8Array; box: Rect } | { ink: Uint8Array; rgb: [number, number, number]; box: Rect }
 
 /**
  * How much help text needs to read over `base`: compares the ink's own colour with the pixels
@@ -35,16 +35,18 @@ export function measureEmphasis(base: Uint8Array, layer: InkLayer | null, width:
     bgL2 += b * b
     n++
   }
-  // Every other pixel is plenty.
-  if ('rgba' in layer) {
-    const { rgba } = layer
-    for (let i = 0; i < rgba.length; i += 8) if (rgba[i + 3]! >= 200) add(luminance(rgba, i), i)
-  } else {
-    const { ink, rgb, box } = layer
-    const l = luminanceOf(rgb)
-    for (let y = box.y; y < box.y + box.h; y++) {
-      const from = y * width + box.x
-      for (let p = from + (from & 1); p < from + box.w; p += 2) if (ink[p]! >= 200) add(l, p * 4)
+  const { box } = layer
+  for (let y = box.y; y < box.y + box.h; y++) {
+    const from = y * width + box.x
+    // Every other pixel is plenty.
+    let p = from + (from & 1)
+    if ('rgba' in layer) {
+      const { rgba } = layer
+      for (; p < from + box.w; p += 2) if (rgba[p * 4 + 3]! >= 200) add(luminance(rgba, p * 4), p * 4)
+    } else {
+      const { ink, rgb } = layer
+      const l = luminanceOf(rgb)
+      for (; p < from + box.w; p += 2) if (ink[p]! >= 200) add(l, p * 4)
     }
   }
   if (n === 0) return 'none'

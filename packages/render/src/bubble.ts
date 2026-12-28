@@ -1,6 +1,6 @@
 import type { PixelSize } from '@cookieframe/shared'
 import type { Clarity, BubbleClock, Emphasis, Rect, RgbaImage } from '@cookieframe/themes'
-import { blur, blurWithin } from './blur'
+import { blur, blurReach, blurWithin } from './blur'
 import { BUBBLE as B, BUBBLE_GLASS as G } from './constants'
 import { atClarity, cover, FAINT, insideOf, planesBehind, renderPanes, type Pane } from './glass'
 import type { Segment } from './occlusion'
@@ -172,17 +172,17 @@ export function buildBubble(clock: BubbleClock): Bubble {
 /** Digits on either layer and the dots, on one box with `reach` px around the clock. */
 export type BubbleFields = [TubeField, TubeField, TubeField]
 
-export const bubbleFields = (b: Bubble, size: PixelSize, reach: number, scale = 1, known = reach) =>
-  [...b.layers, b.dots].map((t) => tubeField(t, size, reach, scale, known)) as BubbleFields
+export const bubbleFields = (b: Bubble, size: PixelSize, reach: number, scale = 1, known = reach, enough = Infinity) =>
+  [...b.layers, b.dots].map((t) => tubeField(t, size, reach, scale, known, enough)) as BubbleFields
 
 /** The shadow's reach around the clock, in px. */
 const shadowReach = (b: Bubble) => Math.ceil(b.box.h * B.shadowBlur * 3)
 
-/** Fields for the clock as drawn. Solid digits need no depth outside; glass needs it for the lines round each pane. */
+/** Fields for the clock as drawn. Solid digits only need their edge; glass is shaded by depth, and by distance for the lines round each pane. */
 export function drawnFields(b: Bubble, size: PixelSize, glass: boolean): BubbleFields {
   const line = Math.max(1, b.layers[0].half * 2 * G.outlineWidth)
   const reach = shadowReach(b)
-  return bubbleFields(b, size, reach, 1, Math.min(reach, glass ? line * FAINT : 1))
+  return glass ? bubbleFields(b, size, reach, 1, Math.min(reach, line * FAINT)) : bubbleFields(b, size, reach, 1, 1, 0.5)
 }
 
 /** Solid coverage of the whole clock on the canvas at `scale`, with its digits' columns. */
@@ -207,15 +207,18 @@ export function renderBubble({ backdrop, bubble, fields: [a, b, dots], tones, si
   const { w, h } = box
   const n = w * h
   const frosted = insideOf(dots)
+  const near = blurReach(frosted, w, h, tall * B.frost)
 
   // Straight colour of digits over the photo, and how much of it is digit.
   const digit = new Float32Array(n)
   const solid = new Float32Array(n)
   for (let i = 0; i < n; i++) {
-    const ca = cover(a.depth[i]!)
-    const cb = cover(b.depth[i]!)
+    const [da, db, dd] = [a.depth[i]!, b.depth[i]!, dots.depth[i]!]
+    if (da <= -0.5 && db <= -0.5 && dd <= -0.5) continue
+    const ca = cover(da)
+    const cb = cover(db)
     digit[i] = ca + cb - ca * cb
-    solid[i] = Math.max(digit[i]!, cover(dots.depth[i]!))
+    solid[i] = Math.max(digit[i]!, cover(dd))
   }
   const shade = blur(solid, w, h, tall * B.shadowBlur)
 
@@ -231,20 +234,17 @@ export function renderBubble({ backdrop, bubble, fields: [a, b, dots], tones, si
     const [first, second, overlap] = [tones.first[c]!, tones.second[c]!, tones.overlap[c]!]
     for (let y = 0; y < h; y++) {
       const s = ((y + box.y) * size.width + box.x) * 4 + c
+      if (y >= near.y && y < near.y + near.h) for (let x = near.x; x < near.x + near.w; x++) under[y * w + x] = backdrop[s + x * 4]!
       for (let x = 0; x < w; x++) {
         const i = y * w + x
-        const behind = backdrop[s + x * 4]!
-        if (digit[i] === 0) {
-          under[i] = behind
-          continue
-        }
+        if (digit[i] === 0) continue
         const ca = cover(a.depth[i]!)
         const cb = cover(b.depth[i]!)
         const both = ca * cb
         const all = ca + cb - both
         const v = ((ca - both) * first + (cb - both) * second + both * overlap) / all
         colour[i] = v
-        under[i] = behind * (1 - all) + v * all
+        under[i] = backdrop[s + x * 4]! * (1 - all) + v * all
       }
     }
     const soft = blurWithin(under, w, h, tall * B.frost, frosted)
