@@ -35,15 +35,19 @@ export function photoRoutes(s: Services) {
 
   const matteStatus = (row: PhotoRow, edited = false): 'ready' | 'failed' | 'none' => matteRow(row.checksum, edited)?.status ?? 'none'
 
+  /** Why the photo is hidden, with and without what was set by hand. */
+  const reasons = (row: PhotoRow, f = filters()): { reason: FilterReason | null; naturalReason: FilterReason | null } => {
+    const natural = verdictFor({ ...row, manual: null }, row.isFavorite, f)
+    const effective = verdictFor(row, row.isFavorite, f)
+    return { reason: effective.allowed ? null : effective.reason, naturalReason: natural.allowed ? null : natural.reason }
+  }
+
   const summary = (row: PhotoRow) => {
-    const natural = verdictFor({ ...row, manual: null }, row.isFavorite, filters())
-    const effective = verdictFor(row, row.isFavorite, filters())
     return {
       assetId: row.assetId,
       takenAt: row.takenAt?.toISOString() ?? null,
       isFavorite: row.isFavorite,
-      reason: (effective.allowed ? null : effective.reason) as FilterReason | null,
-      naturalReason: (natural.allowed ? null : natural.reason) as FilterReason | null,
+      ...reasons(row),
       manual: row.manual,
       depthDisabled: row.depthDisabled,
       blurScore: row.blurScore,
@@ -71,14 +75,17 @@ export function photoRoutes(s: Services) {
       const reason = (REASONS as readonly string[]).includes(c.req.query('reason') ?? '') ? (c.req.query('reason') as (typeof REASONS)[number]) : 'all'
       const limit = intParam(c.req.query('limit'), 60, 1, 200)
       const offset = intParam(c.req.query('offset'), 0, 0, 1_000_000)
-      const rows = s.db.select().from(schema.photos).orderBy(desc(schema.photos.analyzedAt)).all().map(summary)
+      const rows = s.db.select().from(schema.photos).orderBy(desc(schema.photos.analyzedAt)).all()
+      const f = filters()
       const counts: Record<string, number> = { hidden: 0, screenshot: 0, document: 0, blurry: 0, burst: 0, released: 0 }
-      for (const r of rows) {
+      const matches = rows.filter((row) => {
+        const r = reasons(row, f)
+        const released = row.manual === 'allow' && !!r.naturalReason
         if (r.reason) counts[r.reason]!++
-        if (r.manual === 'allow' && r.naturalReason) counts.released!++
-      }
-      const matches = rows.filter((r) => (reason === 'all' ? !!r.reason : reason === 'released' ? r.manual === 'allow' && !!r.naturalReason : r.reason === reason))
-      return c.json({ total: matches.length, analyzed: rows.length, counts, items: matches.slice(offset, offset + limit) })
+        if (released) counts.released!++
+        return reason === 'all' ? !!r.reason : reason === 'released' ? released : r.reason === reason
+      })
+      return c.json({ total: matches.length, analyzed: rows.length, counts, items: matches.slice(offset, offset + limit).map(summary) })
     })
     .get('/Recent', (c) => {
       const limit = intParam(c.req.query('limit'), 48, 1, 200)
