@@ -1,6 +1,7 @@
 import type { CookieFrameSettings, WeatherInfo } from '@cookieframe/shared'
 import type { GeneralSettings } from '../settings/legacy'
 import { currentWeather } from './open-meteo'
+import { Refreshed } from './refreshed'
 
 /** Swagger `IWeather` (ImmichFrame Weather.cs). */
 export interface LegacyWeather {
@@ -26,7 +27,7 @@ interface OwmResponse {
  * OpenWeatherMap when a key was imported (OpenWeatherMapService.cs).
  */
 export class WeatherProvider {
-  private cache: { key: string; value: LegacyWeather | null; expires: number } | null = null
+  private readonly cache = new Refreshed<LegacyWeather | null>(CACHE_MS)
 
   constructor(
     private readonly settings: () => GeneralSettings,
@@ -44,10 +45,7 @@ export class WeatherProvider {
     const own = this.own()
     if (!this.source) return null
     const key = own.Place ? JSON.stringify(own) : `${s.WeatherApiKey}|${s.WeatherLatLong}|${s.UnitSystem}|${s.Language}`
-    if (this.cache && this.cache.key === key && this.cache.expires > Date.now()) return this.cache.value
-    const value = await (own.Place ? this.fetchOpenMeteo(own.Place, own.Unit) : this.fetchWeather(s)).catch(() => null)
-    this.cache = { key, value, expires: Date.now() + CACHE_MS }
-    return value
+    return this.cache.get(key, () => (own.Place ? this.fetchOpenMeteo(own.Place, own.Unit) : this.fetchWeather(s)).catch(() => null))
   }
 
   private async fetchOpenMeteo(place: NonNullable<CookieFrameSettings['Weather']['Place']>, scale: CookieFrameSettings['Weather']['Unit']): Promise<LegacyWeather> {

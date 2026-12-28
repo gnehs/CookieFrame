@@ -1,6 +1,7 @@
 import ICAL from 'ical.js'
 import type { CalendarEvent } from '@cookieframe/shared'
 import { dayRange, toLocalIsoWithOffset } from '../time'
+import { Refreshed } from './refreshed'
 
 /** Swagger `IAppointment` (Appointment.cs; times as system-local DateTime, Duration as TimeSpan). */
 export interface LegacyAppointment {
@@ -69,7 +70,7 @@ export function occurrencesBetween(ics: string, from: Date, to: Date): Occurrenc
 
 /** iCal calendars from General.Webcalendars; today's appointments, cached 15 minutes. */
 export class CalendarProvider {
-  private cache: { key: string; value: Occurrence[]; expires: number } | null = null
+  private readonly cache = new Refreshed<Occurrence[]>(CACHE_MS)
 
   constructor(
     private readonly urls: () => string[],
@@ -82,29 +83,26 @@ export class CalendarProvider {
     const urls = this.urls()
     const { start, end } = dayRange(this.now(), this.timeZone)
     const key = `${urls.join('\n')}|${start.toISOString()}`
-    if (this.cache && this.cache.key === key && this.cache.expires > Date.now()) return this.cache.value
-    const all: Occurrence[] = []
-    for (const raw of urls) {
-      try {
-        const url = new URL(raw.replace(/^webcal:\/\//i, 'https://'))
-        const headers: Record<string, string> = {}
-        if (url.username || url.password) {
-          headers.authorization = `Basic ${btoa(`${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`)}`
-          url.username = ''
-          url.password = ''
-        }
-        const r = await this.fetchImpl(url, { headers, signal: AbortSignal.timeout(15_000) })
-        if (!r.ok) {
-          console.error(`Failed to load calendar data from '${url.href}' (Status: ${r.status})`)
-          continue
-        }
-        all.push(...occurrencesBetween(await r.text(), start, end))
-      } catch (e) {
-        console.error(`Calendar '${raw}' failed: ${(e as Error).message}`)
+    return this.cache.get(key, async () => (await Promise.all(urls.map((url) => this.load(url, start, end)))).flat())
+  }
+
+  /** Nothing when the calendar cannot be read. */
+  private async load(raw: string, start: Date, end: Date): Promise<Occurrence[]> {
+    try {
+      const url = new URL(raw.replace(/^webcal:\/\//i, 'https://'))
+      const headers: Record<string, string> = {}
+      if (url.username || url.password) {
+        headers.authorization = `Basic ${btoa(`${decodeURIComponent(url.username)}:${decodeURIComponent(url.password)}`)}`
+        url.username = ''
+        url.password = ''
       }
+      const r = await this.fetchImpl(url, { headers, signal: AbortSignal.timeout(15_000) })
+      if (r.ok) return occurrencesBetween(await r.text(), start, end)
+      console.error(`Failed to load calendar data from '${url.href}' (Status: ${r.status})`)
+    } catch (e) {
+      console.error(`Calendar '${raw}' failed: ${(e as Error).message}`)
     }
-    this.cache = { key, value: all, expires: Date.now() + CACHE_MS }
-    return all
+    return []
   }
 
   async legacy(): Promise<LegacyAppointment[]> {
