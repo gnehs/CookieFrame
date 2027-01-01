@@ -1,13 +1,14 @@
 import type { CSSProperties } from 'react'
-import type { PixelSize } from '@cookieframe/shared'
+import type { CalendarEvent, PixelSize } from '@cookieframe/shared'
 import { Layer, PhotoImg, font, rectStyle, unit, weatherText } from '../common'
-import { clockText, formatDate, formatEventTime } from '../format'
+import { clockText, formatDate } from '../format'
 import type { Rect, Theme, ThemeProps } from '../types'
 
-const PANEL = '#16181c'
-const TEXT = '#f4f1ea'
-const MUTED = '#9a9ca3'
-const ACCENT = '#e8b04a'
+const PAPER = '#f4f2ec'
+const INK = '#141414'
+const MUTED = '#8b8880'
+const RULE = '#cfcbc1'
+const RED = '#e2231a'
 
 function split(size: PixelSize): { photo: Rect; panel: Rect } {
   if (size.width >= size.height) {
@@ -20,34 +21,66 @@ function split(size: PixelSize): { photo: Rect; panel: Rect } {
 
 const MAX_EVENTS = 5
 
+type When = 'past' | 'now' | 'next' | 'later'
+
+/** Where each event stands against the clock; the first one still to start is `next`. */
+function timetable(events: CalendarEvent[], now: Date): { event: CalendarEvent; when: When }[] {
+  const sorted = [...events].sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start.getTime() - b.start.getTime())
+  const next = sorted.find((e) => !e.allDay && e.start > now)
+  return sorted.map((event) => ({
+    event,
+    when: event.allDay ? 'later' : event.end <= now ? 'past' : event.start <= now ? 'now' : event === next ? 'next' : 'later',
+  }))
+}
+
+/** A timetable: a column of times and a column of what happens then, ruled apart. */
 function Events(props: { p: ThemeProps; u: number }) {
   const { p, u } = props
   if (!p.options.show.calendar) return null
-  const events = [...p.events].sort((a, b) => Number(b.allDay) - Number(a.allDay) || a.start.getTime() - b.start.getTime())
-  const shown = events.slice(0, MAX_EVENTS)
-  const rest = events.length - shown.length
-  const row: CSSProperties = { display: 'flex', flexDirection: 'row', gap: 20 * u, alignItems: 'flex-start' }
+  const rows = timetable(p.events, p.now)
+  const shown = rows.slice(0, MAX_EVENTS)
+  const rest = rows.length - shown.length
+  const small = Math.round(24 * u)
+  const line: CSSProperties = { height: Math.max(1, Math.round(u)), backgroundColor: RULE }
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 22 * u }}>
-      <div style={{ fontSize: Math.round(26 * u), fontWeight: 700, color: ACCENT, letterSpacing: 4 * u }}>今日行程</div>
-      {shown.length === 0 ? <div style={{ fontSize: Math.round(32 * u), color: MUTED }}>今天沒有行程</div> : null}
-      {shown.map((e, i) => (
-        <div key={i} style={row}>
-          <div style={{ width: 6 * u, alignSelf: 'stretch', borderRadius: 3 * u, backgroundColor: e.allDay ? ACCENT : '#5b8def', flexShrink: 0 }} />
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 * u, flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
-            <div style={{ fontSize: Math.round(24 * u), color: MUTED }}>{formatEventTime(e.start, e.end, e.allDay, p.timeZone)}</div>
-            <div style={{ fontSize: Math.round(32 * u), fontWeight: 500, color: TEXT, lineHeight: 1.35, lineClamp: 2 } as CSSProperties}>
-              {e.title}
+    <div style={{ display: 'flex', flexDirection: 'column' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', paddingBottom: 14 * u, fontSize: small, fontWeight: 700, letterSpacing: 3 * u }}>
+        <div>今日行程</div>
+        <div style={{ color: MUTED, fontWeight: 500, letterSpacing: 0 }}>{rows.length > 0 ? `${rows.length} 項` : ''}</div>
+      </div>
+      <div style={{ height: Math.max(2, Math.round(3 * u)), backgroundColor: INK }} />
+      {shown.length === 0 ? <div style={{ paddingTop: 18 * u, fontSize: Math.round(30 * u), color: MUTED }}>今天沒有行程</div> : null}
+      {shown.map(({ event: e, when }, i) => {
+        const ink = when === 'past' ? MUTED : INK
+        return (
+          <div key={i} style={{ display: 'flex', flexDirection: 'column' }}>
+            {i > 0 ? <div style={line} /> : null}
+            <div style={{ display: 'flex', flexDirection: 'row', alignItems: 'flex-start', gap: 18 * u, padding: `${16 * u}px 0` }}>
+              <div style={{ display: 'flex', flexDirection: 'column', width: Math.round(96 * u), flexShrink: 0, gap: 2 * u }}>
+                <div style={{ fontSize: Math.round(30 * u), fontWeight: 700, lineHeight: 1.3, color: when === 'now' || when === 'next' ? RED : ink }}>
+                  {e.allDay ? '整天' : formatDate(e.start, p.timeZone, 'HH:mm')}
+                </div>
+                {e.allDay ? null : <div style={{ fontSize: Math.round(22 * u), color: MUTED }}>{formatDate(e.end, p.timeZone, 'HH:mm')}</div>}
+              </div>
+              <div style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, fontSize: Math.round(30 * u), fontWeight: 500, lineHeight: 1.3, color: ink, lineClamp: 2 } as CSSProperties}>{e.title}</div>
             </div>
           </div>
-        </div>
-      ))}
-      {rest > 0 ? <div style={{ fontSize: Math.round(26 * u), color: MUTED }}>{`還有 ${rest} 項`}</div> : null}
+        )
+      })}
+      {rest > 0 ? (
+        <>
+          <div style={line} />
+          <div style={{ paddingTop: 14 * u, fontSize: small, color: MUTED }}>{`還有 ${rest} 項`}</div>
+        </>
+      ) : null}
     </div>
   )
 }
 
-/** Photo beside a dark panel with the time, weather and today's events. */
+/**
+ * Photo beside a timetable in the Swiss manner: black grotesque on paper, one red, rules for structure.
+ * What is past goes grey, and the time of what is on now or comes next is red.
+ */
 export const agenda: Theme = {
   id: 'agenda',
   needsMatte: false,
@@ -58,9 +91,9 @@ export const agenda: Theme = {
   background: (p) => {
     const { panel } = split(p.size)
     return (
-      <Layer size={p.size} style={{ backgroundColor: PANEL }}>
+      <Layer size={p.size} style={{ backgroundColor: PAPER }}>
         {p.photo && p.photoRect ? <PhotoImg photo={p.photo} rect={p.photoRect} /> : null}
-        <div style={{ ...rectStyle(panel), backgroundColor: PANEL }} />
+        <div style={{ ...rectStyle(panel), backgroundColor: PAPER }} />
       </Layer>
     )
   },
@@ -73,6 +106,7 @@ export const agenda: Theme = {
     const date = p.options.show.date ? formatDate(p.now, p.timeZone, p.options.dateFormat) : null
     const weather = weatherText(p)
     const landscape = p.size.width >= p.size.height
+    const small = Math.round(28 * u)
     return (
       <Layer size={p.size}>
         <div
@@ -81,24 +115,21 @@ export const agenda: Theme = {
             display: 'flex',
             flexDirection: landscape ? 'column' : 'row',
             padding: pad,
-            gap: landscape ? 44 * u : 56 * u,
+            gap: landscape ? 52 * u : 56 * u,
             ...font(p.options),
-            color: TEXT,
+            color: INK,
           }}
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 * u, flexShrink: 0, maxWidth: landscape ? undefined : panel.w * 0.42 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', flexShrink: 0, maxWidth: landscape ? undefined : panel.w * 0.42 }}>
+            <div style={{ width: Math.round(64 * u), height: Math.round(10 * u), backgroundColor: RED, marginBottom: 26 * u }} />
             {p.options.show.clock ? (
               <div style={{ display: 'flex', alignItems: 'baseline', gap: 12 * u }}>
-                <div style={{ fontSize: Math.round(140 * u), fontWeight: 300, lineHeight: 1, letterSpacing: -2 * u }}>{time}</div>
-                {period ? <div style={{ fontSize: Math.round(36 * u), color: MUTED }}>{period}</div> : null}
+                <div style={{ fontSize: Math.round(150 * u), fontWeight: 800, lineHeight: 0.95, letterSpacing: -6 * u }}>{time}</div>
+                {period ? <div style={{ fontSize: Math.round(34 * u), fontWeight: 700, flexShrink: 0 }}>{period}</div> : null}
               </div>
             ) : null}
-            {date ? <div style={{ fontSize: Math.round(38 * u), fontWeight: 500 }}>{date}</div> : null}
-            {weather ? (
-              <div style={{ fontSize: Math.round(32 * u), color: MUTED }}>
-                {p.weather?.location ? `${p.weather.location}  ${weather}` : weather}
-              </div>
-            ) : null}
+            {date ? <div style={{ fontSize: Math.round(38 * u), fontWeight: 700, marginTop: 14 * u }}>{date}</div> : null}
+            {weather ? <div style={{ fontSize: small, color: MUTED, marginTop: 6 * u }}>{p.weather?.location ? `${p.weather.location}　${weather}` : weather}</div> : null}
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', flexGrow: 1, flexShrink: 1, minWidth: 0 }}>
             <Events p={p} u={u} />
