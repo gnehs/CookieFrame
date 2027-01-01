@@ -6,6 +6,7 @@ import type { RenderRequest, RenderResult } from '@cookieframe/shared'
 import { createApp } from '../../src/app'
 import type { Clock, TimerHandle } from '../../src/clock'
 import { DEFAULT_TIMING, type ServerConfig, type Timing } from '../../src/config'
+import { operations } from '../../src/pixels/operations'
 import { createServices, type ServiceOverrides, type Services } from '../../src/services'
 
 export function tempDir(prefix = 'cf-test-'): string {
@@ -53,7 +54,7 @@ export interface Harness {
 }
 
 export async function harness(config: ServerConfig, o: ServiceOverrides = {}): Promise<Harness> {
-  const services = await createServices(config, { render: fakeRender(), log: () => {}, ...o })
+  const services = await createServices(config, { pixels: operations, render: fakeRender(), log: () => {}, ...o })
   const app = createApp(services)
   return {
     services,

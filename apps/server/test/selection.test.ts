@@ -5,6 +5,7 @@ import { CookieFrameSettings } from '@cookieframe/shared'
 import { openDb, schema } from '../src/db'
 import { Accounts } from '../src/library/accounts'
 import { PhotoAnalyzer } from '../src/library/filters'
+import { operations } from '../src/pixels/operations'
 import { History, noRepeatWindow } from '../src/library/history'
 import { baseQuery, searchBranches, Selector } from '../src/library/selector'
 import type { Asset } from '../src/library/types'
@@ -58,7 +59,7 @@ function world(accounts: { url: string; assets: Asset[]; settings?: object }[]) 
   const acc = new Accounts((a) => clients.get(a.url)!)
   acc.rebuild(accounts.map((a) => AccountSettings.parse({ ImmichServerUrl: a.url, ApiKey: 'k', ...a.settings })))
   const filters = { ...CookieFrameSettings.parse({}).Filters }
-  const analyzer = new PhotoAnalyzer(db, () => filters)
+  const analyzer = new PhotoAnalyzer(db, () => filters, operations)
   const history = new History(db)
   const selector = new Selector(acc, analyzer, history, () => 12)
   return { db, selector, history, analyzer, filters }

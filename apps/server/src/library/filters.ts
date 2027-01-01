@@ -1,7 +1,7 @@
-import sharp from 'sharp'
 import { and, eq, gte, isNotNull, lte, ne } from 'drizzle-orm'
 import type { CookieFrameSettings } from '@cookieframe/shared'
 import { schema, type Db } from '../db'
+import type { Pixels } from '../pixels/operations'
 import type { Account } from './accounts'
 import type { Asset } from './types'
 
@@ -51,35 +51,6 @@ export function looksLikeDocument(ocr: OcrBox[], width: number | null, height: n
   return chars >= THRESHOLDS.documentMinCharsForCoverage && Math.min(area, 1) >= THRESHOLDS.documentCoverage
 }
 
-/** Variance of the 4-neighbour Laplacian over a greyscale image, ~256 px long edge. */
-export async function laplacianVariance(image: Uint8Array): Promise<number> {
-  const { data, info } = await sharp(image).rotate().greyscale().resize(256, 256, { fit: 'inside', withoutEnlargement: true }).raw().toBuffer({ resolveWithObject: true })
-  const { width: w, height: h } = info
-  let sum = 0
-  let sumSq = 0
-  let n = 0
-  for (let y = 1; y < h - 1; y++) {
-    for (let x = 1; x < w - 1; x++) {
-      const i = y * w + x
-      const v = data[i - w]! + data[i + w]! + data[i - 1]! + data[i + 1]! - 4 * data[i]!
-      sum += v
-      sumSq += v * v
-      n++
-    }
-  }
-  if (n === 0) return 0
-  const mean = sum / n
-  return sumSq / n - mean * mean
-}
-
-/** 64-bit difference hash as 16 hex chars. */
-export async function dHash(image: Uint8Array): Promise<string> {
-  const data = await sharp(image).rotate().greyscale().resize(9, 8, { fit: 'fill' }).raw().toBuffer()
-  let bits = 0n
-  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) bits = (bits << 1n) | (data[y * 9 + x]! > data[y * 9 + x + 1]! ? 1n : 0n)
-  return bits.toString(16).padStart(16, '0')
-}
-
 export function hamming(a: string, b: string): number {
   let x = BigInt(`0x${a}`) ^ BigInt(`0x${b}`)
   let n = 0
@@ -119,6 +90,7 @@ export class PhotoAnalyzer {
   constructor(
     private readonly db: Db,
     private readonly filters: () => CookieFrameSettings['Filters'],
+    private readonly pixels: Pick<Pixels, 'laplacianVariance' | 'dHash'>,
   ) {}
 
   row(assetId: string): PhotoRow | undefined {
@@ -156,8 +128,8 @@ export class PhotoAnalyzer {
     }
     const look = async () => {
       const thumb = await account.client.thumbnail(asset.id, 'thumbnail')
-      blurScore = await laplacianVariance(thumb.bytes)
-      hash = await dHash(thumb.bytes)
+      blurScore = await this.pixels.laplacianVariance(thumb.bytes)
+      hash = await this.pixels.dHash(thumb.bytes)
     }
     // Either may fail, and the photo is then judged without it.
     await Promise.allSettled([readText(), look()])

@@ -5,9 +5,8 @@ import type { PixelSize } from '@cookieframe/shared'
 import { BACKDROP } from '../constants'
 import { FONTS } from '../fonts'
 import { cropBox } from './crop'
+import { FONT_DIR } from './font-dir'
 import type { Platform } from './types'
-
-export const FONT_DIR = join(import.meta.dir, '..', '..', '..', '..', 'apps', 'server', 'assets', 'fonts')
 
 let renderer: Promise<Renderer> | null = null
 

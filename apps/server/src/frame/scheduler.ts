@@ -5,13 +5,13 @@ import { deviceCode, renderSize, type Device, type DeviceService } from '../devi
 import type { Candidate, Selector } from '../library/selector'
 import type { Asset } from '../library/types'
 import type { NotificationCenter } from '../notify/service'
-import { coverFrame, type PhotoPipeline } from '../photos/pipeline'
+import type { PhotoPipeline } from '../photos/pipeline'
+import type { Pixels, RenderFn } from '../pixels/operations'
 import { designSize, hasRoomForPair } from '@cookieframe/render/geometry'
 import type { CalendarProvider } from '../providers/calendar'
 import type { WeatherProvider } from '../providers/weather'
 import { isNight, nextMinute } from '../time'
 import { layoutLook, type LayoutStore } from './layouts'
-import type { RenderFn } from './renderer'
 
 export interface Frame {
   id: string
@@ -72,6 +72,7 @@ export interface SchedulerDeps {
   calendar: CalendarProvider
   layouts: LayoutStore
   render: RenderFn
+  pixels: Pick<Pixels, 'coverFrame'>
   /** Seconds between photo changes (General.Interval). */
   interval: () => number
   onPhotoShown?: (device: Device, asset: Asset) => void
@@ -381,7 +382,7 @@ export class FrameScheduler {
     } catch (e) {
       this.log(`device ${rt.id}: render failed: ${(e as Error).message}`)
       if (rt.frame) return null
-      jpeg = await coverFrame(slot?.prepared.source ?? null, size, device.settings.calibration.jpegQuality)
+      jpeg = await this.d.pixels.coverFrame(slot?.prepared.source ?? null, size, device.settings.calibration.jpegQuality)
     }
     return { id: `${at.toString(36)}-${(++this.seq).toString(36)}`, jpeg, shows: at }
   }
@@ -540,6 +541,6 @@ export class FrameScheduler {
   /** §6.3 fallback: the current photo filling the screen, no clock. */
   async fallback(device: Device): Promise<Uint8Array> {
     const rt = device.approved ? this.runtimes.get(device.id) : null
-    return coverFrame(rt?.current?.prepared.source ?? null, renderSize(device) ?? DEFAULT_SIZE, device.settings.calibration.jpegQuality)
+    return this.d.pixels.coverFrame(rt?.current?.prepared.source ?? null, renderSize(device) ?? DEFAULT_SIZE, device.settings.calibration.jpegQuality)
   }
 }

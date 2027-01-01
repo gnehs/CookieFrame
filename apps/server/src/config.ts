@@ -14,6 +14,8 @@ export interface Timing {
   matteWaitMs: number
   /** §8.1: a matting process silent for this long is killed. Generous, because a slow NAS CPU needs minutes. */
   matteTimeoutMs: number
+  /** The process that decodes, renders and encodes ends after this long without work. */
+  pixelsIdleMs: number
   /** §4.1 periodic Immich version check. */
   healthIntervalMs: number
 }
@@ -24,6 +26,7 @@ export const DEFAULT_TIMING: Timing = {
   preRenderLeadMs: 5_000,
   matteWaitMs: 30_000,
   matteTimeoutMs: 300_000,
+  pixelsIdleMs: 5_000,
   healthIntervalMs: 6 * 3600_000,
 }
 

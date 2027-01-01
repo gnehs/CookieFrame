@@ -1,15 +1,12 @@
 import type { RenderRequest, RenderResult } from '@cookieframe/shared'
-import { coverFrame } from '../photos/pipeline'
+import { coverFrame } from './images'
 
 /** A variable specifier keeps typecheck independent of whether src/render exists yet. */
 const RENDER_MODULE = '../render/index'
 
 export type RenderFn = (req: RenderRequest) => Promise<RenderResult>
 
-/**
- * The only import of the renderer itself (src/render/index). Loaded lazily so tests inject a fake
- * and a missing or broken render module degrades to photo-only frames instead of a crash.
- */
+/** Loaded lazily, so that a missing or broken render module degrades to photo-only frames instead of a crash. */
 export async function loadRenderer(log: (m: string) => void = console.error): Promise<RenderFn> {
   try {
     const mod = (await import(RENDER_MODULE)) as { renderFrame: RenderFn }

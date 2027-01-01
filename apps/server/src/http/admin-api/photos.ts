@@ -7,7 +7,6 @@ import type { Account } from '../../library/accounts'
 import { matteKey } from '../../photos/matting'
 import type { Services } from '../../services'
 import { buildRenderRequest, PreviewBody, PreviewError } from './render-request'
-import type { FrameInspection } from '../../render/index'
 import { imageResponse, intParam, zv } from './validate'
 
 type PhotoRow = typeof schema.photos.$inferSelect
@@ -16,12 +15,6 @@ const REASONS = ['all', 'hidden', 'screenshot', 'document', 'blurry', 'burst', '
 export const PhotoPatch = z.object({ manual: z.enum(['allow', 'hide']).nullable().optional(), depthDisabled: z.boolean().optional() })
 export const RecomputeBody = z.object({ matte: z.boolean().optional(), analysis: z.boolean().optional() })
 export const InspectBody = PreviewBody.pick({ deviceId: true, theme: true, at: true })
-
-const RENDER_MODULE = '../../render/index'
-async function inspect(req: Parameters<Services['render']>[0]): Promise<FrameInspection> {
-  const mod = (await import(RENDER_MODULE)) as { inspectFrame: (r: typeof req) => Promise<FrameInspection> }
-  return mod.inspectFrame(req)
-}
 
 export function photoRoutes(s: Services) {
   const filters = () => s.settings.cookieFrame.Filters
@@ -143,7 +136,7 @@ export function photoRoutes(s: Services) {
     .post('/:id/Inspect', zv('json', InspectBody), async (c) => {
       try {
         const { req } = await buildRenderRequest(s, { ...c.req.valid('json'), assetId: c.req.param('id'), maxEdge: 1280 })
-        const r = await inspect(req)
+        const r = await s.pixels.inspect(req)
         return c.json(
           {
             assetId: c.req.param('id'),

@@ -7,6 +7,7 @@ import { configFromEnv, parseMattingDevice } from '../src/config'
 import { openDb, schema } from '../src/db'
 import { ChildMatteEngine, MODEL_VERSION, type ChildEngineOptions } from '../src/photos/matte-engine'
 import { MattingService, type MattingOptions } from '../src/photos/matting'
+import { operations } from '../src/pixels/operations'
 import { tempDir } from './helpers/harness'
 import { swagger, validate } from './helpers/swagger'
 
@@ -31,7 +32,7 @@ function setup(behaviour: Behaviour, over: Partial<ChildEngineOptions & MattingO
     ...over,
   })
   const { db } = openDb(':memory:')
-  const matting = new MattingService(db, new DiskCache(tempDir(), () => 1e9), engine, { enabled: () => true, waitMs: 10_000, backoffMs: 60_000, ...over })
+  const matting = new MattingService(db, new DiskCache(tempDir(), () => 1e9), engine, operations, { enabled: () => true, waitMs: 10_000, backoffMs: 60_000, ...over })
   services.push(matting)
   const runs = () => (existsSync(`${modelPath}.runs`) ? readFileSync(`${modelPath}.runs`, 'utf8').trim().split('\n') : [])
   return { db, matting, behave, runs, pids: () => runs().map((r) => Number(r.split(' ')[0])) }
@@ -195,7 +196,7 @@ const samples = process.env.MATTING_SAMPLES
 describe.skipIf(!existsSync(real.modelPath))('real model', () => {
   const engine = () => new ChildMatteEngine({ ...real, idleMs: () => 60_000, timeoutMs: 300_000 })
   const service = () => {
-    const m = new MattingService(openDb(':memory:').db, new DiskCache(tempDir(), () => 1e9), engine(), { enabled: () => true, waitMs: 300_000 })
+    const m = new MattingService(openDb(':memory:').db, new DiskCache(tempDir(), () => 1e9), engine(), operations, { enabled: () => true, waitMs: 300_000 })
     services.push(m)
     return m
   }

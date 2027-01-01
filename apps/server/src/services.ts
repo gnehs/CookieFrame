@@ -6,7 +6,6 @@ import type { ServerConfig } from './config'
 import { openDb, dbPath, type Db } from './db'
 import { DeviceService } from './devices/service'
 import { LayoutStore } from './frame/layouts'
-import { loadRenderer, type RenderFn } from './frame/renderer'
 import { FrameScheduler } from './frame/scheduler'
 import { AdminAuth } from './http/auth'
 import { JobService } from './jobs/service'
@@ -19,6 +18,8 @@ import { sendAssetRequested } from './notify/webhook'
 import { ChildMatteEngine, type MatteEngine } from './photos/matte-engine'
 import { MattingService } from './photos/matting'
 import { PhotoPipeline } from './photos/pipeline'
+import { ChildPixels } from './pixels/child'
+import type { Pixels, RenderFn } from './pixels/operations'
 import { CalendarProvider } from './providers/calendar'
 import { WeatherProvider } from './providers/weather'
 import type { AccountSettings } from './settings/legacy'
@@ -30,6 +31,8 @@ export interface ServiceOverrides {
   clock?: Clock
   fetch?: typeof fetch
   matteEngine?: MatteEngine
+  /** Defaults to a child process that ends when idle. */
+  pixels?: Pixels
   /** Defaults to <configDir>/cookieframe.db; ':memory:' for tests. */
   dbPath?: string
   log?: (m: string) => void
@@ -59,6 +62,7 @@ export interface Services {
   notifications: NotificationCenter
   devices: DeviceService
   layouts: LayoutStore
+  pixels: Pixels
   render: RenderFn
   scheduler: FrameScheduler
   /** §4.1: on boot, after settings save, every 6 h. */
@@ -80,7 +84,11 @@ export async function createServices(config: ServerConfig, o: ServiceOverrides =
   const accounts = new Accounts(clientFactory)
   accounts.rebuild(settings.current.Accounts)
 
-  const analyzer = new PhotoAnalyzer(db, () => settings.cookieFrame.Filters)
+  const child = o.pixels ? null : new ChildPixels({ idleMs: config.timing.pixelsIdleMs })
+  const pixels = o.pixels ?? child!.pixels
+  const render = o.render ?? pixels.render
+
+  const analyzer = new PhotoAnalyzer(db, () => settings.cookieFrame.Filters, pixels)
   const history = new History(db)
   const selector = new Selector(accounts, analyzer, history, () => settings.current.General.RefreshAlbumPeopleInterval)
   const jobs = new JobService(db)
@@ -95,15 +103,14 @@ export async function createServices(config: ServerConfig, o: ServiceOverrides =
   const engine =
     o.matteEngine ??
     new ChildMatteEngine({ ...config.matting, idleMs: () => settings.cookieFrame.Matting.IdleUnloadSeconds * 1000, timeoutMs: config.timing.matteTimeoutMs, log })
-  const matting = new MattingService(db, cache, engine, { enabled: () => settings.cookieFrame.Matting.Enabled, waitMs: config.timing.matteWaitMs })
-  const pipeline = new PhotoPipeline(cache, matting, analyzer)
+  const matting = new MattingService(db, cache, engine, pixels, { enabled: () => settings.cookieFrame.Matting.Enabled, waitMs: config.timing.matteWaitMs })
+  const pipeline = new PhotoPipeline(cache, matting, analyzer, pixels)
   const weather = new WeatherProvider(() => settings.current.General, () => settings.cookieFrame.Weather, fetchImpl)
   const calendar = new CalendarProvider(() => settings.current.General.Webcalendars, config.timeZone, fetchImpl)
   const adminAuth = new AdminAuth(settings, config.adminPasswordEnv)
   const devices = new DeviceService(db, () => settings.cookieFrame.DeviceDefaults, () => adminAuth.state === 'login' || adminAuth.state === 'setup')
   const layouts = new LayoutStore(db)
 
-  const render = o.render ?? (await loadRenderer())
   let scheduler!: FrameScheduler
   const notifications = new NotificationCenter((ids) => scheduler.invalidate(ids))
   scheduler = new FrameScheduler({
@@ -118,6 +125,7 @@ export async function createServices(config: ServerConfig, o: ServiceOverrides =
     calendar,
     layouts,
     render,
+    pixels,
     interval: () => settings.current.General.Interval,
     onPhotoShown: (device, asset) => {
       history.add(device.id, asset.id)
@@ -170,6 +178,7 @@ export async function createServices(config: ServerConfig, o: ServiceOverrides =
     notifications,
     devices,
     layouts,
+    pixels,
     render,
     scheduler,
     checkHealth,
@@ -179,6 +188,7 @@ export async function createServices(config: ServerConfig, o: ServiceOverrides =
       scheduler.stopAll()
       notifications.dispose()
       matting.dispose()
+      child?.stop()
       jobs.stop()
       sqlite.close()
     },

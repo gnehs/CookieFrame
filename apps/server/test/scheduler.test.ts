@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { DeviceSettings, toDeviceId, type Layout, type PreparedPhoto, type RenderRequest, type RenderResult } from '@cookieframe/shared'
 import { DEFAULT_TIMING } from '../src/config'
+import { operations } from '../src/pixels/operations'
 import type { Device, DeviceService } from '../src/devices/service'
 import type { LayoutStore } from '../src/frame/layouts'
 import { FrameScheduler, INFO_VISIBLE_MS } from '../src/frame/scheduler'
@@ -63,6 +64,7 @@ function setup(settings: Partial<DeviceSettings> = {}, seconds: number | (() => 
     weather: { forRender: async () => null } as unknown as WeatherProvider,
     calendar: { forRender: async () => [] } as unknown as CalendarProvider,
     layouts: { get: (assetId: string) => stored.get(assetId) ?? null, put: (assetId: string, _s: unknown, _t: unknown, l: Layout) => stored.set(assetId, l) } as unknown as LayoutStore,
+    pixels: operations,
     render: async (req): Promise<RenderResult> => {
       renders.push({ at: clock.now(), req })
       const layout: Layout | null = req.photo ? (req.layout ?? { crop: null, pairedAssetId: null, clockAnchor: 'top-left', occlusionAllowed: true }) : null

@@ -4,7 +4,9 @@ import type { ImmichClient } from '@cookieframe/immich'
 import { CookieFrameSettings } from '@cookieframe/shared'
 import { openDb } from '../src/db'
 import type { Account } from '../src/library/accounts'
-import { dHash, hamming, laplacianVariance, looksLikeDocument, looksLikeScreenshot, PhotoAnalyzer, THRESHOLDS } from '../src/library/filters'
+import { hamming, looksLikeDocument, looksLikeScreenshot, PhotoAnalyzer, THRESHOLDS } from '../src/library/filters'
+import { dHash, laplacianVariance } from '../src/pixels/images'
+import { operations } from '../src/pixels/operations'
 import type { Asset } from '../src/library/types'
 
 const svg = (body: string) => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="256" height="192"><rect width="100%" height="100%" fill="#777"/>${body}</svg>`)
@@ -64,7 +66,7 @@ describe('blur and burst', () => {
     } as unknown as ImmichClient
     const account = { url: 'http://one', client } as Account
     const filters = CookieFrameSettings.parse({}).Filters
-    const analyzer = new PhotoAnalyzer(db, () => filters)
+    const analyzer = new PhotoAnalyzer(db, () => filters, operations)
     const shot = (id: string, sec: number) => asset({ id, exifInfo: { make: 'Cam', dateTimeOriginal: `2024-05-01T10:00:0${sec}Z` } })
     await analyzer.analyze(shot('s1', 0), account)
     await analyzer.analyze(shot('s2', 1), account)

@@ -1,23 +1,13 @@
 import { Hono, type Context } from 'hono'
-import sharp from 'sharp'
-import { thumbHashToRGBA } from 'thumbhash'
 import type { Services } from '../services'
 import { renderSize } from '../devices/service'
 import { isVideo } from '../library/types'
 import { sendAssetRequested } from '../notify/webhook'
-import { scaleInside } from '../photos/pipeline'
 import { formatCsDate } from '../time'
 import { frameAuth } from './auth'
 import { albumDto, assetDto, CLIENT_SETTINGS_FIELDS, faceDto, problem } from './dto'
 
 const camel = (k: string) => k[0]!.toLowerCase() + k.slice(1)
-
-/** ImmichFrame's ImageHelper: thumbhash → PNG bytes. */
-export async function thumbhashPng(b64: string | null | undefined): Promise<Uint8Array> {
-  if (!b64) return new Uint8Array()
-  const { w, h, rgba } = thumbHashToRGBA(Buffer.from(b64, 'base64'))
-  return new Uint8Array(await sharp(Buffer.from(rgba), { raw: { width: w, height: h, channels: 4 } }).png().toBuffer())
-}
 
 /** §5.1 ImmichFrame-compatible endpoints. Paths, parameters and response fields unchanged. */
 export function compatRoutes(s: Services): Hono {
@@ -34,7 +24,7 @@ export function compatRoutes(s: Services): Hono {
     const device = s.devices.find(clientIdentifier)
     const size = device && renderSize(device)
     if (!size) return { bytes: fetched.bytes, type: fetched.contentType }
-    return { bytes: await scaleInside(fetched.bytes, size, device!.settings.calibration.jpegQuality), type: 'image/jpeg' }
+    return { bytes: await s.pixels.scaleInside(fetched.bytes, size, device!.settings.calibration.jpegQuality), type: 'image/jpeg' }
   }
 
   app.get('/api/Asset', auth, async (c) => {
@@ -69,7 +59,7 @@ export function compatRoutes(s: Services): Hono {
       .join(',')
     return c.json({
       randomImageBase64: Buffer.from(img?.bytes ?? new Uint8Array()).toString('base64'),
-      thumbHashImageBase64: Buffer.from(await thumbhashPng(asset.thumbhash)).toString('base64'),
+      thumbHashImageBase64: asset.thumbhash ? Buffer.from(await s.pixels.thumbhashPng(asset.thumbhash)).toString('base64') : '',
       photoDate,
       imageLocation: location,
     })

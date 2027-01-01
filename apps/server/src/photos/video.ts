@@ -1,7 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { laplacianVariance } from '../library/filters'
 
 const SAMPLE_POINTS = [0.1, 0.3, 0.5, 0.7, 0.9]
 const MAX_VIDEO_BYTES = 512 * 1024 * 1024
@@ -25,7 +24,7 @@ async function frameAt(file: string, seconds: number): Promise<Uint8Array | null
 }
 
 /** §7.4: sample 5 timestamps and keep the sharpest frame as a JPEG. */
-export async function sharpestFrame(video: Response): Promise<Uint8Array> {
+export async function sharpestFrame(video: Response, sharpness: (jpeg: Uint8Array) => Promise<number>): Promise<Uint8Array> {
   const dir = mkdtempSync(join(tmpdir(), 'cf-video-'))
   try {
     const length = Number(video.headers.get('content-length') ?? 0)
@@ -37,7 +36,7 @@ export async function sharpestFrame(video: Response): Promise<Uint8Array> {
     for (const p of SAMPLE_POINTS) {
       const jpeg = await frameAt(file, duration * p)
       if (!jpeg) continue
-      const score = await laplacianVariance(jpeg)
+      const score = await sharpness(jpeg)
       if (!best || score > best.score) best = { jpeg, score }
     }
     if (!best) throw new Error('ffmpeg extracted no frame')

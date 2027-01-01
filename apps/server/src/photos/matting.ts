@@ -1,11 +1,12 @@
-import sharp from 'sharp'
 import PQueue from 'p-queue'
 import { eq } from 'drizzle-orm'
 import { schema, type Db } from '../db'
 import type { DiskCache } from '../cache/disk'
-import { MODEL_EDGE, type MatteEngine, type MatteEngineStatus } from './matte-engine'
+import type { PixelSize } from '@cookieframe/shared'
+import { PixelProcessError } from '../pixels/child'
+import type { Pixels } from '../pixels/operations'
+import { type MatteEngine, type MatteEngineStatus } from './matte-engine'
 
-const MAX_EDGE = 2048
 const MAX_RETRIES = 3
 
 export function matteKey(checksum: string, edited: boolean, modelVersion: string): string {
@@ -57,6 +58,7 @@ export class MattingService {
     private readonly db: Db,
     private readonly cache: DiskCache,
     private readonly engine: MatteEngine,
+    private readonly pixels: Pixels,
     private readonly o: MattingOptions,
   ) {}
 
@@ -81,8 +83,8 @@ export class MattingService {
    */
   async matteFor(checksum: string, edited: boolean, source: Uint8Array): Promise<Uint8Array | null> {
     if (!this.o.enabled()) return null
-    const meta = await sharp(source).metadata()
-    const fit = (png: Uint8Array) => sharp(png).resize(meta.width, meta.height, { fit: 'fill' }).toColourspace('b-w').png({ compressionLevel: 2 }).toBuffer().then((b) => new Uint8Array(b))
+    const size = await this.pixels.sizeOf(source)
+    const fit = (png: Uint8Array) => this.pixels.fitMatte(png, size)
     const key = matteKey(checksum, edited, this.modelVersion)
     const row = this.db.select().from(schema.mattes).where(eq(schema.mattes.key, key)).get()
     if (row?.status === 'failed') return null
@@ -138,13 +140,13 @@ export class MattingService {
 
   private async process(checksum: string, edited: boolean, source: Uint8Array, attempt: number): Promise<Uint8Array | null> {
     if (this.stopped || Date.now() < this.unavailableUntil) return null
-    let rgb: Buffer
-    let size: { width: number; height: number }
+    let rgb: Uint8Array
+    let size: PixelSize
     try {
-      const image = sharp(source)
-      size = await image.metadata()
-      rgb = await image.removeAlpha().toColourspace('srgb').resize(MODEL_EDGE, MODEL_EDGE, { fit: 'fill' }).raw().toBuffer()
+      ;({ rgb, size } = await this.pixels.modelInput(source))
     } catch (e) {
+      // Says nothing about the photo, which would otherwise be given up for good.
+      if (e instanceof PixelProcessError) return null
       this.record(checksum, edited, null, `cannot decode the image: ${(e as Error).message}`)
       return null
     }
@@ -162,14 +164,7 @@ export class MattingService {
     }
     if (this.disposed) return null
 
-    const scale = Math.min(1, MAX_EDGE / Math.max(size.width, size.height))
-    const png = new Uint8Array(
-      await sharp(grey, { raw: { width: MODEL_EDGE, height: MODEL_EDGE, channels: 1 } })
-        .resize(Math.max(1, Math.round(size.width * scale)), Math.max(1, Math.round(size.height * scale)), { fit: 'fill' })
-        .toColourspace('b-w')
-        .png()
-        .toBuffer(),
-    )
+    const png = await this.pixels.matteFromModel(grey, size)
     this.lastError = null
     this.unavailableUntil = 0
     const path = `mattes/${Bun.hash(matteKey(checksum, edited, this.modelVersion)).toString(16)}.png`

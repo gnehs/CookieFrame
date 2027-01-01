@@ -1,6 +1,6 @@
 import { join } from 'node:path'
 import { FONTS } from '@cookieframe/render/fonts'
-import { FONT_DIR } from '@cookieframe/render/platform/server'
+import { FONT_DIR } from '@cookieframe/render/platform/font-dir'
 import { toDeviceId, type PreparedPhoto } from '@cookieframe/shared'
 import { Hono } from 'hono'
 import type { Services } from '../../services'
