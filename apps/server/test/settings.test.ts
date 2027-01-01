@@ -43,7 +43,7 @@ describe('settings import (§11.1)', () => {
     expect(s.current.Accounts[0]!.ImagesUntilDate).toBe('2020-01-02T00:00:00')
     expect(s.cookieFrame.NotifyToken).toBe('tok')
     expect(s.cookieFrame.Cache.MaxGB).toBe(5)
-    expect(s.cookieFrame.Matting).toEqual({ Enabled: true, IdleUnloadSeconds: 300, Prefetch: true })
+    expect(s.cookieFrame.Matting).toEqual({ Enabled: true, IdleUnloadSeconds: 10, Prefetch: true })
 
     writeSettings(dir, YML.replace('Interval: 30', 'Interval: 99'), 'Settings.yml')
     expect(boot(dir).current.General.Interval).toBe(30)

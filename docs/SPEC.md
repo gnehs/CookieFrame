@@ -396,7 +396,7 @@ JPEG 壓縮會抹掉抖色的細點。開啟抖色時，品質自動提高到 95
 | 輸入、輸出 | 縮放為 1024 × 1024 送入模型；遮罩存成 8-bit 灰階 PNG，長邊最多 2048 px |
 | 裝置 | `MATTING_DEVICE`＝`auto`、`cpu` 或 `cuda`。`auto` 在有 CUDA 函式庫時先試 GPU，失敗改用 CPU 並顯示原因；`cuda` 失敗時不改用 CPU |
 | 同時處理 | 1 張 |
-| 卸載 | 閒置 5 分鐘結束子行程，釋放全部記憶體與顯存（**預設**） |
+| 卸載 | 閒置 10 秒結束子行程，釋放全部記憶體與顯存（**預設**） |
 | 等待上限 | 出圖最多等 30 秒，之後先不用遮罩；去背繼續執行，結果供下次使用 |
 | 逾時 | 子行程 5 分鐘沒有回應就強制結束 |
 | 失敗 | 子行程結束、逾時或回報錯誤時，停用 1 分鐘後重試，最多 3 次 |
@@ -504,7 +504,7 @@ CookieFrame:
   NotifyImageHosts: []
   Matting:
     Enabled: true
-    IdleUnloadSeconds: 300
+    IdleUnloadSeconds: 10
     Prefetch: true
   Cache:
     MaxGB: 20
