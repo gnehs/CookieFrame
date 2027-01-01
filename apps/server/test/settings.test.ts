@@ -173,3 +173,33 @@ describe('frame auth (§5.5)', () => {
     h.close()
   })
 })
+
+describe('upgrade to the 10 s matting idle time', () => {
+  /** Stores `seconds`, then opens the database again as if the last migration had not run yet. */
+  const upgrade = async (seconds: number) => {
+    const dir = tempDir()
+    writeSettings(dir, YML, 'Settings.yml')
+    const old = boot(dir)
+    await old.updateCookieFrame({ ...old.cookieFrame, Matting: { Enabled: false, IdleUnloadSeconds: seconds, Prefetch: false } })
+    const { sqlite } = openDb(dbPath(dir))
+    sqlite.run('DELETE FROM __drizzle_migrations WHERE created_at = (SELECT max(created_at) FROM __drizzle_migrations)')
+    sqlite.close()
+    return { dir, before: old.cookieFrame, after: boot(dir) }
+  }
+
+  test('the old default becomes the new one and nothing else changes', async () => {
+    const { before, after } = await upgrade(300)
+    expect(after.cookieFrame).toEqual({ ...before, Matting: { ...before.Matting, IdleUnloadSeconds: 10 } })
+    expect(after.current.Accounts[0]!.ApiKey).toBe('k1')
+  })
+
+  test('another value is kept', async () => {
+    expect((await upgrade(60)).after.cookieFrame.Matting.IdleUnloadSeconds).toBe(60)
+  })
+
+  test('300 set after the upgrade stays', async () => {
+    const { dir, after } = await upgrade(300)
+    await after.updateCookieFrame({ ...after.cookieFrame, Matting: { ...after.cookieFrame.Matting, IdleUnloadSeconds: 300 } })
+    expect(boot(dir).cookieFrame.Matting.IdleUnloadSeconds).toBe(300)
+  })
+})
