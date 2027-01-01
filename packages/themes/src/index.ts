@@ -14,7 +14,7 @@ import { words } from './themes/words'
 import type { Theme } from './types'
 
 export type { BubbleClock, Emphasis, GlassClock, NotificationPlace, Rect, RgbaImage, Theme, ThemeNode, ThemeProps, WeatherIcon, WeatherKind } from './types'
-export { festival, lunarDay, solarTerm, type Day } from './almanac'
+export { festival, lunarDay, moonPhase, solarTerm, type Day } from './almanac'
 export { approvalScreen } from './approval'
 export { identifyOverlay } from './identify'
 export { infoLines, infoOverlay } from './info'

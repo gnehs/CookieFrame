@@ -102,3 +102,13 @@ export function festival(d: Day): string | null {
   if (d.month === 5 && secondSunday) return '母親節'
   return SOLAR_FESTIVALS[`${d.month}-${d.day}`] ?? null
 }
+
+const SYNODIC_MONTH = 29.530588853 * 24 * HOUR
+/** A new moon: 2000-01-06 18:14 UTC. */
+const NEW_MOON = Date.UTC(2000, 0, 6, 18, 14)
+
+/** How far the moon is through its month: 0 new, 0.25 first quarter, 0.5 full. Good to about half a day. */
+export function moonPhase(at: Date): number {
+  const months = (at.getTime() - NEW_MOON) / SYNODIC_MONTH
+  return months - Math.floor(months)
+}

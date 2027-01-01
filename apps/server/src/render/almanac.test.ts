@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { festival, lunarDay, solarTerm, type Day } from '@cookieframe/themes'
+import { festival, lunarDay, moonPhase, solarTerm, type Day } from '@cookieframe/themes'
 
 const day = (s: string): Day => {
   const [year, month, d] = s.split('-').map(Number) as [number, number, number]
@@ -28,5 +28,21 @@ describe('the page of the tear-off calendar', () => {
     expect(['2026-02-16', '2026-02-17', '2026-06-19', '2026-09-25', '2026-05-10', '2026-10-10', '2026-12-21'].map((d) => festival(day(d)))).toEqual(['除夕', '春節', '端午節', '中秋節', '母親節', '國慶日', null])
     // The leap sixth month does not repeat the festivals of the year.
     expect(festival(day('2025-08-29'))).toBe('七夕')
+  })
+})
+
+describe('the moon of the night theme', () => {
+  /** Distance round the month, so that a day before new and a day after are as near. */
+  const off = (at: string, phase: number) => Math.abs(((moonPhase(new Date(at)) - phase + 1.5) % 1) - 0.5)
+
+  test('is new and full at the eclipses of 2024 and 2025', () => {
+    expect(off('2024-04-08T18:21:00Z', 0)).toBeLessThan(0.03)
+    expect(off('2025-09-07T18:09:00Z', 0.5)).toBeLessThan(0.03)
+  })
+
+  test('waxes towards the full moon of the thirteenth day', () => {
+    const phase = moonPhase(new Date('2026-12-21T01:41:00Z'))
+    expect(phase).toBeGreaterThan(0.35)
+    expect(phase).toBeLessThan(0.5)
   })
 })
