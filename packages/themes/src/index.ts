@@ -9,12 +9,13 @@ import { desktop } from './themes/desktop'
 import { gallery } from './themes/gallery'
 import { lockscreen } from './themes/lockscreen'
 import { night } from './themes/night'
+import { seasons } from './themes/seasons'
 import { stamp } from './themes/stamp'
 import { words } from './themes/words'
 import type { Theme } from './types'
 
 export type { BubbleClock, Emphasis, GlassClock, NotificationPlace, Rect, RgbaImage, Theme, ThemeNode, ThemeProps, WeatherIcon, WeatherKind } from './types'
-export { festival, lunarDay, moonPhase, solarTerm, type Day } from './almanac'
+export { currentTerm, doubleHour, festival, lunarDay, moonPhase, solarTerm, type Day } from './almanac'
 export { approvalScreen } from './approval'
 export { identifyOverlay } from './identify'
 export { infoLines, infoOverlay } from './info'
@@ -23,5 +24,5 @@ export { NOTIFICATION_TEXT, notificationCard, notificationRadius } from './notif
 export { LETTERS, litCells } from './themes/words'
 export { clockText, formatDate, zonedParts } from './format'
 
-export const themes: Record<ThemeId, Theme> = { classic, lockscreen, cover, gallery, agenda, cinema, bubble, words, calendar, stamp, desktop, night }
+export const themes: Record<ThemeId, Theme> = { classic, lockscreen, cover, gallery, agenda, cinema, bubble, words, calendar, stamp, desktop, seasons, night }
 export { clarityOf, type Clarity } from './glass'

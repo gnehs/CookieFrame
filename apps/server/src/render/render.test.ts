@@ -32,7 +32,7 @@ async function expectMatchesBaseline(name: string, jpeg: Uint8Array) {
   expect(diff / (a.width * a.height)).toBeLessThanOrEqual(MAX_DIFF_RATIO)
 }
 
-const THEMES: ThemeId[] = ['classic', 'lockscreen', 'cover', 'gallery', 'agenda', 'cinema', 'bubble', 'words', 'calendar', 'stamp', 'desktop', 'night']
+const THEMES: ThemeId[] = ['classic', 'lockscreen', 'cover', 'gallery', 'agenda', 'cinema', 'bubble', 'words', 'calendar', 'stamp', 'desktop', 'seasons', 'night']
 const SIZES = [
   { width: 960, height: 540 },
   { width: 540, height: 960 },

@@ -41,7 +41,7 @@ const glass: Tweak = (r) => void (r.options = { ...r.options, clockStyle: 'glass
 const notice: Tweak = (r) => void (r.notification = { id: 'n1', title: '洗衣機', message: '衣服洗好了，記得在下雨前收進來。', icon: '洗', priority: 'high', tag: undefined, devices: [], expiresAt: 0, image: null })
 
 const SCENES: { name: string; theme: ThemeId; tweak?: Tweak; photo?: FixtureName; paired?: FixtureName }[] = [
-  ...(['classic', 'lockscreen', 'cover', 'gallery', 'agenda', 'cinema', 'bubble', 'words', 'calendar', 'stamp', 'desktop', 'night'] as const).map((theme) => ({ name: theme, theme })),
+  ...(['classic', 'lockscreen', 'cover', 'gallery', 'agenda', 'cinema', 'bubble', 'words', 'calendar', 'stamp', 'desktop', 'seasons', 'night'] as const).map((theme) => ({ name: theme, theme })),
   { name: 'lockscreen-glass', theme: 'lockscreen', tweak: glass },
   { name: 'lockscreen-frosted', theme: 'lockscreen', tweak: (r) => (glass(r), void (r.options = { ...r.options, glassClarity: 0 })) },
   { name: 'bubble-glass', theme: 'bubble', tweak: glass },

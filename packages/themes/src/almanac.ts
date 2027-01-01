@@ -112,3 +112,19 @@ export function moonPhase(at: Date): number {
   const months = (at.getTime() - NEW_MOON) / SYNODIC_MONTH
   return months - Math.floor(months)
 }
+
+/** The solar term this day falls in: the one that begins on it, or the last one that did. */
+export function currentTerm(d: Day): string {
+  const next = solarTerm(d)
+  return next.inDays === 0 ? next.name : TERMS[(TERMS.indexOf(next.name) + 23) % 24]!
+}
+
+const QUARTERS = ['', '一刻', '二刻', '三刻']
+
+/**
+ * The hour as the twelve double-hours count it: 子 runs from 23:00 to 01:00, each double-hour has a
+ * first half (初) and a second (正), and each half four quarters. 09:41 is 巳初二刻; 12:00 is 午正.
+ */
+export function doubleHour(hour: number, minute: number): string {
+  return BRANCHES[Math.floor(((hour + 1) % 24) / 2)]! + (hour % 2 === 1 ? '初' : '正') + QUARTERS[Math.floor(minute / 15)]!
+}

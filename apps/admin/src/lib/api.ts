@@ -119,6 +119,7 @@ export const THEME_NAMES = {
   calendar: '日曆',
   stamp: '郵票',
   desktop: '復古桌面',
+  seasons: '歲時記',
   night: '夜間',
 } as const
 

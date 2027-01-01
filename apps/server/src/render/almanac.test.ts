@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { festival, lunarDay, moonPhase, solarTerm, type Day } from '@cookieframe/themes'
+import { currentTerm, doubleHour, festival, lunarDay, moonPhase, solarTerm, type Day } from '@cookieframe/themes'
 
 const day = (s: string): Day => {
   const [year, month, d] = s.split('-').map(Number) as [number, number, number]
@@ -44,5 +44,23 @@ describe('the moon of the night theme', () => {
     const phase = moonPhase(new Date('2026-12-21T01:41:00Z'))
     expect(phase).toBeGreaterThan(0.35)
     expect(phase).toBeLessThan(0.5)
+  })
+})
+
+describe('the almanac page of the seasons theme', () => {
+  test('the term a day falls in', () => {
+    expect(currentTerm(day('2026-12-21'))).toBe('大雪')
+    expect(currentTerm(day('2026-12-22'))).toBe('冬至')
+    expect(currentTerm(day('2027-01-04'))).toBe('冬至')
+    expect(currentTerm(day('2026-03-19'))).toBe('驚蟄')
+    expect(currentTerm(day('2026-03-20'))).toBe('春分')
+  })
+
+  test('double-hours, their halves and quarters', () => {
+    expect(doubleHour(9, 41)).toBe('巳初二刻')
+    expect(doubleHour(12, 0)).toBe('午正')
+    expect(doubleHour(23, 59)).toBe('子初三刻')
+    expect(doubleHour(0, 15)).toBe('子正一刻')
+    expect(doubleHour(22, 14)).toBe('亥正')
   })
 })
