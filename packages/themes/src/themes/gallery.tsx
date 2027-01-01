@@ -1,5 +1,5 @@
 import type { PixelSize, ThemeOptions } from '@cookieframe/shared'
-import { Layer, PhotoImg, font, photoBox, rectStyle, unit, weatherText } from '../common'
+import { Layer, MING, PhotoImg, font, photoBox, rectStyle, unit, weatherText } from '../common'
 import { clockText, formatDate } from '../format'
 import { notificationAt } from '../notification'
 import type { Rect, Theme, ThemeProps } from '../types'
@@ -73,7 +73,7 @@ function label(p: ThemeProps, part: 'card' | 'text') {
   const today = p.options.show.clock || date || weather
   const small = Math.round(23 * u)
   const work = (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 * u, flexShrink: 1, minWidth: 0 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 * u, flexShrink: 1, minWidth: 0, ...MING }}>
       <div style={{ fontSize: Math.round(31 * u), fontWeight: 700, color: INK, lineHeight: 1.3, lineClamp: 3 }}>{title}</div>
       {origin && origin !== title ? <div style={{ fontSize: small, color: INK }}>{origin}</div> : null}
       {medium ? <div style={{ fontSize: small, color: MUTED }}>{medium}</div> : null}

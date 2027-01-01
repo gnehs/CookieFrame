@@ -1,6 +1,6 @@
 import type { PixelSize, ThemeOptions } from '@cookieframe/shared'
 import { currentTerm, doubleHour, festival, lunarDay, solarTerm } from '../almanac'
-import { Column, Layer, PhotoImg, font, rectStyle, unit, weatherText } from '../common'
+import { Column, Layer, MING, PhotoImg, rectStyle, unit, weatherText } from '../common'
 import { clockText, formatDate, photoCaption, zonedParts } from '../format'
 import type { Rect, Theme, ThemeProps } from '../types'
 
@@ -104,7 +104,7 @@ export const seasons: Theme = {
     const small = Math.round(26 * u)
     return (
       <Layer size={p.size}>
-        <div style={{ ...rectStyle(page), display: 'flex', flexDirection: 'column', justifyContent: 'space-between', ...font(p.options), color: INK }}>
+        <div style={{ ...rectStyle(page), display: 'flex', flexDirection: 'column', justifyContent: 'space-between', ...MING, color: INK }}>
           <div style={{ display: 'flex', flexDirection: 'row-reverse', alignItems: 'flex-start', gap: 30 * u }}>
             <Column text={r.feast ?? r.term} size={Math.round((r.feast && r.feast.length > 2 ? 150 : 200) * u)} color={INK} weight={800} />
             {p.options.show.clock ? <Column text={r.hour} size={Math.round(84 * u)} color={INK} weight={400} /> : null}

@@ -34,6 +34,9 @@ export function font(options: ThemeOptions): CSSProperties {
   return { fontFamily: `Inter, ${options.fontFamily}, Noto Sans TC` }
 }
 
+/** Ming type, for the themes that are a page of print or of writing; its own digits and Latin go with it. */
+export const MING: CSSProperties = { fontFamily: 'Noto Serif TC, Noto Sans TC' }
+
 const SHADOWS: Record<Emphasis, (u: number) => string> = {
   none: (u) => `0 ${u}px ${3 * u}px rgba(0,0,0,0.30)`,
   soft: (u) => `0 ${u}px ${8 * u}px rgba(0,0,0,0.50)`,

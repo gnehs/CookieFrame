@@ -160,3 +160,4 @@ cd apps/admin && bun dev      # 後台開發伺服器，另開一個終端機
 - [BiRefNet](https://github.com/ZhengPeng7/BiRefNet)：去背模型
 - [Inter](https://rsms.me/inter/)：內建歐文字型，SIL OFL 1.1
 - [Noto Sans TC](https://fonts.google.com/noto/specimen/Noto+Sans+TC)：內建中文字型，SIL OFL 1.1
+- [Noto Serif TC](https://fonts.google.com/noto/specimen/Noto+Serif+TC)：內建中文明體，用於歲時記與藝廊主題，SIL OFL 1.1

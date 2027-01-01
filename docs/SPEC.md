@@ -460,7 +460,7 @@ JPEG 壓縮會抹掉抖色的細點。開啟抖色時，品質自動提高到 95
 - 日曆、郵票、復古桌面、藝廊的版面固定，字級放大有上限：日曆 100%、復古桌面 110%、郵票與藝廊展籤 115%。
 - 去背不可用時，`lockscreen` 與 `cover` 改把文字放最上層。
 - 文字與背景對比不足時，自動加陰影或漸層。
-- 字型隨映像檔內建繁體中文字型，需採可再散布的授權，例如思源黑體。
+- 字型隨映像檔內建繁體中文字型，需採可再散布的授權：思源黑體（Noto Sans TC）供一般文字，思源宋體（Noto Serif TC）供指定明體的主題。歲時記整頁和藝廊展籤的作品資訊用明體，不受「字型」設定影響。
 
 ---
 
@@ -561,7 +561,7 @@ CookieFrame:
 
 預覽由瀏覽器即時重畫，但用的是和伺服器同一套 `packages/render`，不是用 HTML 仿製，因為 Takumi 與 Chrome 支援的 CSS 不同。兩邊只有 `#platform` 不同：伺服器用 sharp 與原生 Takumi，瀏覽器用 Canvas 解碼與 Takumi WASM，在 Web Worker 執行。
 
-- `POST /api/Admin/Preview/Scene` 回傳照片、遮罩、天氣和行程；`GET /api/Admin/Preview/Fonts/{file}` 回傳字型。WASM 約 4 MB、字型約 13 MB，瀏覽器會快取。
+- `POST /api/Admin/Preview/Scene` 回傳照片、遮罩、天氣和行程；`GET /api/Admin/Preview/Fonts/{file}` 回傳字型。WASM 約 4 MB、字型約 30 MB，瀏覽器會快取。
 - 拖曳時先畫小圖並沿用原本的裁切，停手後才重排版面並畫完整尺寸。
 - 引擎載入前，或瀏覽器無法執行時，改用 `POST /api/Admin/Preview` 的伺服器輸出。
 - 預覽不含 JPEG 壓縮的失真。
