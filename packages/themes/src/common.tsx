@@ -210,3 +210,14 @@ export function weatherText(p: ThemeProps): string | null {
   if (!p.options.show.weather || !p.weather) return null
   return [degrees(p), p.weather.description].filter(Boolean).join(' ')
 }
+
+/** Takumi has no vertical writing, so each character gets a line of its own. */
+export function Column(props: { text: string; size: number; color: string; weight?: number }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: Math.round(props.size * 1.2), fontSize: props.size, fontWeight: props.weight ?? 500, color: props.color, lineHeight: 1.22 }}>
+      {[...props.text].map((c, i) => (
+        <div key={i}>{c}</div>
+      ))}
+    </div>
+  )
+}

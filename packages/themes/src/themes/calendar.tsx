@@ -1,6 +1,6 @@
 import type { PixelSize, ThemeOptions } from '@cookieframe/shared'
 import { festival, lunarDay, solarTerm } from '../almanac'
-import { EmptyBackground, Layer, PhotoImg, Scrim, estimateEm, font, rectStyle, shadow, unit } from '../common'
+import { Column, EmptyBackground, Layer, PhotoImg, Scrim, estimateEm, font, rectStyle, shadow, unit } from '../common'
 import { clockText, photoCaption, zonedParts } from '../format'
 import { notificationAt } from '../notification'
 import type { Rect, Theme, ThemeProps } from '../types'
@@ -36,17 +36,6 @@ function tornEdge(w: number, h: number): string {
     return `L${((i / steps) * w).toFixed(1)} ${Math.max(h * 0.08, y).toFixed(1)}`
   })
   return `M0 0 ${points.join(' ')} L${w} 0 Z`
-}
-
-/** Takumi has no vertical writing, so each character gets a line of its own. */
-function Column(props: { text: string; size: number; color: string; weight?: number }) {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: Math.round(props.size * 1.2), fontSize: props.size, fontWeight: props.weight ?? 500, color: props.color, lineHeight: 1.22 }}>
-      {[...props.text].map((c, i) => (
-        <div key={i}>{c}</div>
-      ))}
-    </div>
-  )
 }
 
 const COUNT = ['', '一', '兩', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二', '十三', '十四', '十五', '十六']
